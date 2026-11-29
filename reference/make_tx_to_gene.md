@@ -57,7 +57,7 @@ which read the same information from the annotation directory.
 ``` r
 gff <- system.file("extdata", "example.gff3.gz", package = "isoformic")
 tx2gene <- make_tx_to_gene(gff, output_path = tempdir())
-#> ℹ Parsing example.gff3.gz (GFF) into /tmp/RtmpPCTCTT/example_gff3.
+#> ℹ Parsing example.gff3.gz (GFF) into /tmp/RtmpM3Y6Dd/example_gff3.
 head(tx2gene)
 #> # A tibble: 6 × 8
 #>   transcript_id     gene_id  havana_gene_id havana_transcript_id transcript_name

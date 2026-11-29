@@ -224,7 +224,7 @@ sessionInfo()
 #> [31] magrittr_2.0.5      digest_0.6.39       grid_4.6.2         
 #> [34] fgsea_1.38.0        cowplot_1.2.0       lifecycle_1.0.5    
 #> [37] vctrs_0.7.3         data.table_1.18.6.1 evaluate_1.0.5     
-#> [40] glue_1.8.1          farver_2.1.2        duckdb_2.0.0       
+#> [40] glue_1.8.1          farver_2.1.2        duckdb_2.0.1       
 #> [43] codetools_0.2-20    rmarkdown_2.32      tools_4.6.2        
 #> [46] pkgconfig_2.0.3     htmltools_0.5.9
 ```

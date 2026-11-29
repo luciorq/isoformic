@@ -44,7 +44,7 @@ and a named list `metadata`.
 ``` r
 gff <- system.file("extdata", "example.gff3.gz", package = "isoformic")
 annot <- prepare_annotation(gff, output_path = tempdir())
-#> ℹ Using cached annotation directory /tmp/RtmpPCTCTT/example_gff3.
+#> ℹ Using cached annotation directory /tmp/RtmpM3Y6Dd/example_gff3.
 names(annot)
 #> [1] "genes"       "transcripts" "exons"       "seq_regions" "metadata"   
 head(annot$genes)

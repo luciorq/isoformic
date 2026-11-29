@@ -87,7 +87,7 @@ txi <- list(
 annot <- system.file("extdata", "example_experiment", "annotation", package = "isoformic")
 iso2 <- as_isoformic(txi, annot_path = annot, col_data = col_data(iso))
 iso2
-#> <IsoformicExperiment> isoformic_f2faf1f9ff
+#> <IsoformicExperiment> isoformic_48dc4d7b85
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 25 [condition]
 #>   transcripts: 1,911 assayed from 69 genes

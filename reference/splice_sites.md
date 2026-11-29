@@ -137,7 +137,7 @@ annot <- prepare_isoformic_annotation(
   output_path = tempdir(),
   annot_name = "splice_demo"
 )
-#> ℹ Parsing example.gff3.gz (GFF) into /tmp/RtmpPCTCTT/splice_demo.
+#> ℹ Parsing example.gff3.gz (GFF) into /tmp/RtmpM3Y6Dd/splice_demo.
 has_splice_sites(annot)
 #> [1] FALSE
 if (FALSE) { # \dontrun{

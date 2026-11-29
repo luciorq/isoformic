@@ -348,13 +348,13 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "mini_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/RtmpPPTSB0/mini_placenta"
+#> [1] "/tmp/RtmpCuZLp3/mini_placenta"
 fs::dir_ls(out_dir)
-#> /tmp/RtmpPPTSB0/mini_placenta/assays
-#> /tmp/RtmpPPTSB0/mini_placenta/col_data.parquet
-#> /tmp/RtmpPPTSB0/mini_placenta/dea
-#> /tmp/RtmpPPTSB0/mini_placenta/experiment.parquet
-#> /tmp/RtmpPPTSB0/mini_placenta/tx_type_palette.parquet
+#> /tmp/RtmpCuZLp3/mini_placenta/assays
+#> /tmp/RtmpCuZLp3/mini_placenta/col_data.parquet
+#> /tmp/RtmpCuZLp3/mini_placenta/dea
+#> /tmp/RtmpCuZLp3/mini_placenta/experiment.parquet
+#> /tmp/RtmpCuZLp3/mini_placenta/tx_type_palette.parquet
 ```
 
 ## Long reads with Oarfish
@@ -390,7 +390,7 @@ iso_long <- read_oarfish(
   inferential = TRUE
 )
 iso_long
-#> <IsoformicExperiment> isoformic_95e441dbd6
+#> <IsoformicExperiment> isoformic_6caba22585
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 3 [oarfish_num_processed, oarfish_num_mapped, oarfish_percent_mapped, oarfish_replicate_type, oarfish_num_replicates, oarfish_optimiser, oarfish_alignment_source, oarfish_prob_model, oarfish_qc_flag]
 #>   transcripts: 141 assayed from 3 genes
@@ -516,7 +516,7 @@ sessionInfo()
 #>  [11] memoise_2.0.1               Rsamtools_2.28.0           
 #>  [13] RCurl_1.98-1.20             htmltools_0.5.9            
 #>  [15] S4Arrays_1.12.1             progress_1.2.3             
-#>  [17] AnnotationHub_4.2.2         curl_8.1.0                 
+#>  [17] AnnotationHub_4.2.2         curl_8.2.0                 
 #>  [19] SparseArray_1.12.3          plyr_1.8.9                 
 #>  [21] httr2_1.3.0                 cachem_1.1.0               
 #>  [23] GenomicAlignments_1.48.0    lifecycle_1.0.5            
@@ -524,13 +524,13 @@ sessionInfo()
 #>  [27] R6_2.6.1                    fastmap_1.2.0              
 #>  [29] digest_0.6.39               numDeriv_2016.8-1.1        
 #>  [31] AnnotationDbi_1.74.0        DESeq2_1.52.0              
-#>  [33] tximeta_1.30.1              RSQLite_3.53.3             
+#>  [33] tximeta_1.30.1              RSQLite_3.54.1             
 #>  [35] filelock_1.0.3              labeling_0.4.3             
 #>  [37] httr_1.4.9                  abind_1.4-8                
 #>  [39] compiler_4.6.2              bit64_4.8.6                
 #>  [41] withr_3.0.3                 S7_1.0.0                   
 #>  [43] BiocParallel_1.46.0         DBI_1.3.0                  
-#>  [45] duckdb_2.0.0                biomaRt_2.68.6             
+#>  [45] duckdb_2.0.1                biomaRt_2.68.6             
 #>  [47] MASS_7.3-66                 rappdirs_0.3.4             
 #>  [49] DelayedArray_0.38.2         rjson_0.2.23               
 #>  [51] gtools_3.9.5                tools_4.6.2                
@@ -563,7 +563,7 @@ sessionInfo()
 #> [105] readr_2.2.0                 blob_1.3.0                 
 #> [107] prettyunits_1.2.0           AnnotationFilter_1.36.0    
 #> [109] bitops_1.1-0                txdbmaker_1.8.0            
-#> [111] mvtnorm_1.4-2               apeglm_1.34.0              
+#> [111] mvtnorm_1.5-0               apeglm_1.34.0              
 #> [113] scales_1.4.0                crayon_1.5.3               
 #> [115] rlang_1.3.0                 KEGGREST_1.52.2
 ```

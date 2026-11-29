@@ -209,15 +209,15 @@ sessionInfo()
 #>  [7] parallel_4.6.2      scales_1.4.0        BiocParallel_1.46.0
 #> [10] yaml_2.3.12         fastmap_1.2.0       lattice_0.23-1     
 #> [13] ggplot2_4.0.4       R6_2.6.1            generics_0.1.4     
-#> [16] curl_8.1.0          knitr_1.52          tibble_3.3.1       
-#> [19] DBI_1.3.0           RColorBrewer_1.1-3  pillar_1.11.1      
-#> [22] rlang_1.3.0         fastmatch_1.1-8     utf8_1.2.6         
-#> [25] xfun_0.62           fs_2.1.0            S7_1.0.0           
-#> [28] otel_0.3.0          cli_3.6.6           withr_3.0.3        
-#> [31] magrittr_2.0.5      grid_4.6.2          digest_0.6.39      
-#> [34] fgsea_1.38.0        cowplot_1.2.0       lifecycle_1.0.5    
-#> [37] vctrs_0.7.3         data.table_1.18.6.1 evaluate_1.0.5     
-#> [40] glue_1.8.1          farver_2.1.2        duckdb_2.0.0       
-#> [43] codetools_0.2-20    rmarkdown_2.32      tools_4.6.2        
-#> [46] pkgconfig_2.0.3     htmltools_0.5.9
+#> [16] knitr_1.52          tibble_3.3.1        DBI_1.3.0          
+#> [19] RColorBrewer_1.1-3  pillar_1.11.1       rlang_1.3.0        
+#> [22] fastmatch_1.1-8     utf8_1.2.6          xfun_0.62          
+#> [25] fs_2.1.0            S7_1.0.0            otel_0.3.0         
+#> [28] cli_3.6.6           withr_3.0.3         magrittr_2.0.5     
+#> [31] digest_0.6.39       grid_4.6.2          fgsea_1.38.0       
+#> [34] cowplot_1.2.0       lifecycle_1.0.5     vctrs_0.7.3        
+#> [37] data.table_1.18.6.1 evaluate_1.0.5      glue_1.8.1         
+#> [40] farver_2.1.2        duckdb_2.0.1        codetools_0.2-20   
+#> [43] rmarkdown_2.32      tools_4.6.2         pkgconfig_2.0.3    
+#> [46] htmltools_0.5.9
 ```

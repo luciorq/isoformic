@@ -139,7 +139,7 @@ when no biotype attribute exists.
 ``` r
 gff <- system.file("extdata", "example.gff3.gz", package = "isoformic")
 annot_dir <- prepare_isoformic_annotation(gff, output_path = tempdir())
-#> ℹ Using cached annotation directory /tmp/RtmpPCTCTT/example_gff3.
+#> ℹ Using cached annotation directory /tmp/RtmpM3Y6Dd/example_gff3.
 list.files(annot_dir)
 #> [1] "annot_data_exons.parquet"       "annot_data_genes.parquet"      
 #> [3] "annot_data_transcripts.parquet" "annot_metadata.parquet"        

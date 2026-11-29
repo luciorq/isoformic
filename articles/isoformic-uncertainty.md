@@ -1294,14 +1294,14 @@ re-read from the Salmon directories with
 out_dir <- fs::path(tempdir(), "knockdown_uncertainty")
 invisible(write_isoformic(iso, out_dir, overwrite = TRUE))
 fs::dir_ls(fs::path(out_dir, "dea"))
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/dea/ambiguity.parquet
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/dea/confidence.parquet
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/dea/det.parquet
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/dea/uncertainty.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/ambiguity.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/confidence.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/det.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/uncertainty.parquet
 fs::dir_ls(fs::path(out_dir, "inf_reps")) |> head(3)
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/inf_reps/draw_0001.parquet
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/inf_reps/draw_0002.parquet
-#> /tmp/Rtmp3BRuWT/knockdown_uncertainty/inf_reps/draw_0003.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/inf_reps/draw_0001.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/inf_reps/draw_0002.parquet
+#> /tmp/RtmpeS8NqP/knockdown_uncertainty/inf_reps/draw_0003.parquet
 tx_uncertainty(read_isoformic(out_dir)) |> head(3)
 #> # A tibble: 3 × 19
 #>   transcript_id     gene_id gene_name transcript_name transcript_type mean_count
@@ -1354,7 +1354,7 @@ sessionInfo()
 #> [25] fs_2.1.0           S7_1.0.0           otel_0.3.0         cli_3.6.6         
 #> [29] withr_3.0.3        magrittr_2.0.5     locfit_1.5-9.12    digest_0.6.39     
 #> [33] grid_4.6.2         edgeR_4.10.7       lifecycle_1.0.5    vctrs_0.7.3       
-#> [37] evaluate_1.0.5     glue_1.8.1         farver_2.1.2       duckdb_2.0.0      
+#> [37] evaluate_1.0.5     glue_1.8.1         farver_2.1.2       duckdb_2.0.1      
 #> [41] rmarkdown_2.32     tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
 ```
 

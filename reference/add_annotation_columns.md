@@ -66,7 +66,7 @@ without a match get `NA`.
 ``` r
 gff <- system.file("extdata", "example.gff3.gz", package = "isoformic")
 annot <- prepare_isoformic_annotation(gff, output_path = tempdir(), annot_name = "evidence_demo")
-#> ℹ Parsing example.gff3.gz (GFF) into /tmp/RtmpPCTCTT/evidence_demo.
+#> ℹ Parsing example.gff3.gz (GFF) into /tmp/RtmpM3Y6Dd/evidence_demo.
 tx <- read_parquet(file.path(annot, "annot_data_transcripts.parquet"))
 evidence <- data.frame(
   transcript_id = tx$transcript_id[1:2],
@@ -75,7 +75,7 @@ evidence <- data.frame(
 )
 add_annotation_columns(annot, evidence)
 #> ✔ Added 2 columns (riboseq_translated and productivity_evidence) for 2 of 141
-#>   transcripts in /tmp/RtmpPCTCTT/evidence_demo.
+#>   transcripts in /tmp/RtmpM3Y6Dd/evidence_demo.
 tx <- read_parquet(file.path(annot, "annot_data_transcripts.parquet"))
 head(tx[, c("transcript_id", "riboseq_translated")], 3)
 #> # A tibble: 3 × 2
