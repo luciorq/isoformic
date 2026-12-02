@@ -103,7 +103,7 @@ bioconductor-tximeta = "*"
 r-mirai = ">=2.3.0"
 # condathis is not on conda-forge; build it from the commit that
 # https://luciorq.r-universe.dev/api/packages/condathis reports as RemoteSha.
-r-condathis = { git = "https://github.com/luciorq/condathis", rev = "ecc46447b094aba91e5fc1cd61493fa97f0194a0", package = { build.backend = { name = "pixi-build-r", version = "0.2.*" }, host-dependencies = { r-base = "4.5.*" } } }
+r-condathis = { git = "https://github.com/luciorq/condathis", rev = "68b2e011726a1f923650356ca6b04be9428a5186", package = { build.backend = { name = "pixi-build-r", version = "0.2.*" }, host-dependencies = { r-base = "4.5.*" } } }
 # LaTeX for the PDF manual that `R CMD check` builds. conda-forge has no TeX
 # distribution with LaTeX packages, so the recipe in `.github/pixi/tinytex`
 # repackages a pinned TinyTeX release (a download of about 150 MB).

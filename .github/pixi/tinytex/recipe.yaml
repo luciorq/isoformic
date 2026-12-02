@@ -11,7 +11,7 @@
 schema_version: 1
 
 context:
-  version: "2026.11"
+  version: "2026.12"
   release: https://github.com/rstudio/tinytex-releases/releases/download/v${{ version }}
 
 package:
@@ -25,12 +25,12 @@ source:
   - if: linux and x86_64
     then:
       url: ${{ release }}/TinyTeX-linux-x86_64-v${{ version }}.tar.xz
-      sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
+      sha256: f47dda250c8152ccd0b6f793daf6c87b6172d5bf23587e31cb299a24594f0d03
       target_directory: tinytex
   - if: osx
     then:
       url: ${{ release }}/TinyTeX-darwin-v${{ version }}.tar.xz
-      sha256: a54a3a16aca1717580b1cc0e4965791487c0650a450d1502dda457dd68e41962
+      sha256: ad77b07f8f589f029683051bdbc27da447dc7000bc7f27ec0ebc5eb3505a9526
       target_directory: tinytex
 
 build:
@@ -44,6 +44,11 @@ build:
     test -d tinytex/texmf-dist
     dest="${PREFIX}/opt/tinytex"
     mkdir -p "${PREFIX}/opt" "${PREFIX}/bin"
+    # pixi reuses the build directory of an earlier release, whose prefix
+    # still has the old tree and links: `mv` would move the new tree inside
+    # the old one, and `ln` would fail on the old links
+    rm -rf "${dest}"
+    find "${PREFIX}/bin" -lname '../opt/tinytex/*' -delete
     mv tinytex "${dest}"
     # TeX writes the fonts that it generates to TEXMFVAR. Point it at a
     # directory that is not part of the package: pixi links the package

@@ -18,7 +18,7 @@ the home directory is not isolated.
 | conda-forge `texlive-core` | The programs alone: no LaTeX packages (no `article.cls`), and its `tlmgr` does not work `[run]`. Not usable |
 | `tinytex::install_tinytex()` in a task | Installs outside the environment or outside the lock file. Not locked, not reproducible |
 | TinyTeX bundle `TinyTeX-1` | Has no `makeindex`, which the manual needs `[run]` |
-| TinyTeX bundle `TinyTeX` (the full one), release v2026.11 | Builds the manual `[run]`. Chosen |
+| TinyTeX bundle `TinyTeX` (the full one), release v2026.12 | Builds the manual `[run]`. Chosen |
 | `qpdf`, `ghostscript` | On conda-forge. Plain dependencies |
 
 ## 3. The recipe
