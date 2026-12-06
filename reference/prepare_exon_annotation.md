@@ -53,7 +53,7 @@ found in the annotation give a warning.
 ``` r
 gff <- system.file("extdata", "example.gff3.gz", package = "isoformic")
 exons <- prepare_exon_annotation("RBPJ", gff, output_path = tempdir())
-#> ℹ Using cached annotation directory /tmp/RtmpM3Y6Dd/example_gff3.
+#> ℹ Using cached annotation directory /tmp/RtmpoyW7zg/example_gff3.
 head(exons)
 #> # A tibble: 6 × 12
 #>   gene_id      gene_name transcript_id transcript_name transcript_type haplotype

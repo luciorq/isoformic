@@ -341,7 +341,7 @@ sessionInfo()
 #> [1] stats     graphics  grDevices utils     datasets  methods   base     
 #> 
 #> other attached packages:
-#> [1] ggplot2_4.0.4   dplyr_1.2.1     isoformic_0.1.3
+#> [1] ggplot2_4.0.5   dplyr_1.2.1     isoformic_0.1.3
 #> 
 #> loaded via a namespace (and not attached):
 #>  [1] Matrix_1.7-6        gtable_0.3.6        jsonlite_2.0.0     
@@ -350,9 +350,9 @@ sessionInfo()
 #> [10] yaml_2.3.12         fastmap_1.2.0       lattice_0.23-1     
 #> [13] R6_2.6.1            labeling_0.4.3      generics_0.1.4     
 #> [16] knitr_1.52          ggrepel_0.9.8       tibble_3.3.1       
-#> [19] DBI_1.3.0           pillar_1.11.1       RColorBrewer_1.1-3 
+#> [19] DBI_1.4.0           pillar_1.11.1       RColorBrewer_1.1-3 
 #> [22] rlang_1.3.0         fastmatch_1.1-8     utf8_1.2.6         
-#> [25] xfun_0.62           fs_2.1.0            S7_1.0.0           
+#> [25] xfun_0.63           fs_2.1.0            S7_1.0.1           
 #> [28] otel_0.3.0          cli_3.6.6           withr_3.0.3        
 #> [31] magrittr_2.0.5      digest_0.6.39       grid_4.6.2         
 #> [34] fgsea_1.38.0        cowplot_1.2.0       lifecycle_1.0.5    

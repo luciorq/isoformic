@@ -199,15 +199,15 @@ sessionInfo()
 #> [1] stats     graphics  grDevices utils     datasets  methods   base     
 #> 
 #> other attached packages:
-#> [1] ggplot2_4.0.4   dplyr_1.2.1     isoformic_0.1.3
+#> [1] ggplot2_4.0.5   dplyr_1.2.1     isoformic_0.1.3
 #> 
 #> loaded via a namespace (and not attached):
 #>  [1] gtable_0.3.6       jsonlite_2.0.0     compiler_4.6.2     Rcpp_1.1.2        
 #>  [5] tidyselect_1.2.1   parallel_4.6.2     scales_1.4.0       yaml_2.3.12       
 #>  [9] fastmap_1.2.0      R6_2.6.1           labeling_0.4.3     generics_0.1.4    
-#> [13] knitr_1.52         ggrepel_0.9.8      tibble_3.3.1       DBI_1.3.0         
+#> [13] knitr_1.52         ggrepel_0.9.8      tibble_3.3.1       DBI_1.4.0         
 #> [17] pillar_1.11.1      RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6        
-#> [21] xfun_0.62          fs_2.1.0           S7_1.0.0           otel_0.3.0        
+#> [21] xfun_0.63          fs_2.1.0           S7_1.0.1           otel_0.3.0        
 #> [25] cli_3.6.6          withr_3.0.3        magrittr_2.0.5     digest_0.6.39     
 #> [29] grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.3        evaluate_1.0.5    
 #> [33] glue_1.8.1         farver_2.1.2       duckdb_2.0.1       rmarkdown_2.32    

@@ -108,7 +108,7 @@ annot <- system.file(
 )
 iso <- read_oarfish(prefixes, annot_path = annot, inferential = TRUE)
 iso
-#> <IsoformicExperiment> isoformic_ca62f02d76
+#> <IsoformicExperiment> isoformic_81d7d72217
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 3 [oarfish_num_processed, oarfish_num_mapped, oarfish_percent_mapped, oarfish_replicate_type, oarfish_num_replicates, oarfish_optimiser, oarfish_alignment_source, oarfish_prob_model, oarfish_qc_flag]
 #>   transcripts: 141 assayed from 3 genes

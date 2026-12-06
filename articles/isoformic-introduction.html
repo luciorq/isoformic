@@ -400,16 +400,16 @@
 <code class="sourceCode R"><span><span class="va">out_dir</span> <span class="op">&lt;-</span> <span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/path.html" class="external-link">path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"preeclampsia_placenta"</span><span class="op">)</span></span>
 <span><span class="va">iso</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/isoformic-io.html">write_isoformic</a></span><span class="op">(</span><span class="va">iso</span>, <span class="va">out_dir</span>, overwrite <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="va">iso</span><span class="op">@</span><span class="va">data_path</span></span>
-<span><span class="co">#&gt; [1] "/tmp/RtmpBz6vcq/preeclampsia_placenta"</span></span>
+<span><span class="co">#&gt; [1] "/tmp/Rtmp95CRWC/preeclampsia_placenta"</span></span>
 <span><span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/dir_ls.html" class="external-link">dir_ls</a></span><span class="op">(</span><span class="va">out_dir</span>, recurse <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/assays</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/assays/abundance.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/col_data.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/dea</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/dea/deg.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/dea/det.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/experiment.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpBz6vcq/preeclampsia_placenta/tx_type_palette.parquet</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/assays</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/assays/abundance.parquet</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/col_data.parquet</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/dea</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/dea/deg.parquet</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/dea/det.parquet</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/experiment.parquet</span></span>
+<span><span class="co">#&gt; /tmp/Rtmp95CRWC/preeclampsia_placenta/tx_type_palette.parquet</span></span>
 <span><span class="fu"><a href="../reference/isoformic-io.html">read_isoformic</a></span><span class="op">(</span><span class="va">out_dir</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;IsoformicExperiment&gt; preeclampsia_placenta</span></span>
 <span><span class="co">#&gt;   annotation : gencode_v50_chr_patch_hapl_scaff_annotation_gff3 (86,411 genes, 670,670 transcripts, 5,227,964 exons)</span></span>
@@ -418,7 +418,7 @@
 <span><span class="co">#&gt;   assays     : abundance</span></span>
 <span><span class="co">#&gt;   gene assays: derived from transcript assays on demand</span></span>
 <span><span class="co">#&gt;   DE results : det (126,670 transcripts), deg (22,167 genes)</span></span>
-<span><span class="co">#&gt;   on disk    : /tmp/RtmpBz6vcq/preeclampsia_placenta</span></span></code></pre></div>
+<span><span class="co">#&gt;   on disk    : /tmp/Rtmp95CRWC/preeclampsia_placenta</span></span></code></pre></div>
 </div>
 <p>Every other article starts from this object; the block below is all it takes to rebuild it.</p>
 <div class="cell">
@@ -469,10 +469,10 @@
 <span><span class="co">#&gt; loaded via a namespace (and not attached):</span></span>
 <span><span class="co">#&gt;  [1] gtable_0.3.6       jsonlite_2.0.0     compiler_4.6.2     crayon_1.5.3      </span></span>
 <span><span class="co">#&gt;  [5] tidyselect_1.2.1   parallel_4.6.2     scales_1.4.0       yaml_2.3.12       </span></span>
-<span><span class="co">#&gt;  [9] fastmap_1.2.0      ggplot2_4.0.4      R6_2.6.1           labeling_0.4.3    </span></span>
-<span><span class="co">#&gt; [13] generics_0.1.4     knitr_1.52         tibble_3.3.1       DBI_1.3.0         </span></span>
+<span><span class="co">#&gt;  [9] fastmap_1.2.0      ggplot2_4.0.5      R6_2.6.1           labeling_0.4.3    </span></span>
+<span><span class="co">#&gt; [13] generics_0.1.4     knitr_1.52         tibble_3.3.1       DBI_1.4.0         </span></span>
 <span><span class="co">#&gt; [17] pillar_1.11.1      RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6        </span></span>
-<span><span class="co">#&gt; [21] xfun_0.62          fs_2.1.0           S7_1.0.0           otel_0.3.0        </span></span>
+<span><span class="co">#&gt; [21] xfun_0.63          fs_2.1.0           S7_1.0.1           otel_0.3.0        </span></span>
 <span><span class="co">#&gt; [25] cli_3.6.6          withr_3.0.3        magrittr_2.0.5     digest_0.6.39     </span></span>
 <span><span class="co">#&gt; [29] grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.3        evaluate_1.0.5    </span></span>
 <span><span class="co">#&gt; [33] glue_1.8.1         farver_2.1.2       duckdb_2.0.1       rmarkdown_2.32    </span></span>

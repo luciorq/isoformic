@@ -872,14 +872,14 @@ prints. Rerun those scripts to check them.
 <code class="sourceCode R"><span><span class="va">out_dir</span> <span class="op">&lt;-</span> <span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/path.html" class="external-link">path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"knockdown_uncertainty"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="fu"><a href="../reference/isoformic-io.html">write_isoformic</a></span><span class="op">(</span><span class="va">iso</span>, <span class="va">out_dir</span>, overwrite <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/dir_ls.html" class="external-link">dir_ls</a></span><span class="op">(</span><span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/path.html" class="external-link">path</a></span><span class="op">(</span><span class="va">out_dir</span>, <span class="st">"dea"</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/ambiguity.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/confidence.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/det.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/dea/uncertainty.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/dea/ambiguity.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/dea/confidence.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/dea/det.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/dea/uncertainty.parquet</span></span>
 <span><span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/dir_ls.html" class="external-link">dir_ls</a></span><span class="op">(</span><span class="fu">fs</span><span class="fu">::</span><span class="fu"><a href="https://fs.r-lib.org/reference/path.html" class="external-link">path</a></span><span class="op">(</span><span class="va">out_dir</span>, <span class="st">"inf_reps"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fl">3</span><span class="op">)</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/inf_reps/draw_0001.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/inf_reps/draw_0002.parquet</span></span>
-<span><span class="co">#&gt; /tmp/RtmpeS8NqP/knockdown_uncertainty/inf_reps/draw_0003.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/inf_reps/draw_0001.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/inf_reps/draw_0002.parquet</span></span>
+<span><span class="co">#&gt; /tmp/RtmpPupXPh/knockdown_uncertainty/inf_reps/draw_0003.parquet</span></span>
 <span><span class="fu"><a href="../reference/uncertainty.html">tx_uncertainty</a></span><span class="op">(</span><span class="fu"><a href="../reference/isoformic-io.html">read_isoformic</a></span><span class="op">(</span><span class="va">out_dir</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fl">3</span><span class="op">)</span></span>
 <span><span class="co">#&gt; # A tibble: 3 × 19</span></span>
 <span><span class="co">#&gt;   transcript_id     gene_id gene_name transcript_name transcript_type mean_count</span></span>
@@ -925,10 +925,10 @@ prints. Rerun those scripts to check them.
 <span><span class="co">#&gt;  [1] limma_3.68.5       gtable_0.3.6       jsonlite_2.0.0     crayon_1.5.3      </span></span>
 <span><span class="co">#&gt;  [5] compiler_4.6.2     tidyselect_1.2.1   parallel_4.6.2     scales_1.4.0      </span></span>
 <span><span class="co">#&gt;  [9] statmod_1.5.2      yaml_2.3.12        fastmap_1.2.0      lattice_0.23-1    </span></span>
-<span><span class="co">#&gt; [13] ggplot2_4.0.4      R6_2.6.1           labeling_0.4.3     generics_0.1.4    </span></span>
-<span><span class="co">#&gt; [17] knitr_1.52         tibble_3.3.1       DBI_1.3.0          pillar_1.11.1     </span></span>
-<span><span class="co">#&gt; [21] RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6         xfun_0.62         </span></span>
-<span><span class="co">#&gt; [25] fs_2.1.0           S7_1.0.0           otel_0.3.0         cli_3.6.6         </span></span>
+<span><span class="co">#&gt; [13] ggplot2_4.0.5      R6_2.6.1           labeling_0.4.3     generics_0.1.4    </span></span>
+<span><span class="co">#&gt; [17] knitr_1.52         tibble_3.3.1       DBI_1.4.0          pillar_1.11.1     </span></span>
+<span><span class="co">#&gt; [21] RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6         xfun_0.63         </span></span>
+<span><span class="co">#&gt; [25] fs_2.1.0           S7_1.0.1           otel_0.3.0         cli_3.6.6         </span></span>
 <span><span class="co">#&gt; [29] withr_3.0.3        magrittr_2.0.5     locfit_1.5-9.12    digest_0.6.39     </span></span>
 <span><span class="co">#&gt; [33] grid_4.6.2         edgeR_4.10.7       lifecycle_1.0.5    vctrs_0.7.3       </span></span>
 <span><span class="co">#&gt; [37] evaluate_1.0.5     glue_1.8.1         farver_2.1.2       duckdb_2.0.1      </span></span>

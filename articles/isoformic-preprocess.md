@@ -348,13 +348,13 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "mini_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/RtmpCuZLp3/mini_placenta"
+#> [1] "/tmp/RtmpwiVsLj/mini_placenta"
 fs::dir_ls(out_dir)
-#> /tmp/RtmpCuZLp3/mini_placenta/assays
-#> /tmp/RtmpCuZLp3/mini_placenta/col_data.parquet
-#> /tmp/RtmpCuZLp3/mini_placenta/dea
-#> /tmp/RtmpCuZLp3/mini_placenta/experiment.parquet
-#> /tmp/RtmpCuZLp3/mini_placenta/tx_type_palette.parquet
+#> /tmp/RtmpwiVsLj/mini_placenta/assays
+#> /tmp/RtmpwiVsLj/mini_placenta/col_data.parquet
+#> /tmp/RtmpwiVsLj/mini_placenta/dea
+#> /tmp/RtmpwiVsLj/mini_placenta/experiment.parquet
+#> /tmp/RtmpwiVsLj/mini_placenta/tx_type_palette.parquet
 ```
 
 ## Long reads with Oarfish
@@ -390,7 +390,7 @@ iso_long <- read_oarfish(
   inferential = TRUE
 )
 iso_long
-#> <IsoformicExperiment> isoformic_6caba22585
+#> <IsoformicExperiment> isoformic_d777f5279d
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 3 [oarfish_num_processed, oarfish_num_mapped, oarfish_percent_mapped, oarfish_replicate_type, oarfish_num_replicates, oarfish_optimiser, oarfish_alignment_source, oarfish_prob_model, oarfish_qc_flag]
 #>   transcripts: 141 assayed from 3 genes
@@ -528,8 +528,8 @@ sessionInfo()
 #>  [35] filelock_1.0.3              labeling_0.4.3             
 #>  [37] httr_1.4.9                  abind_1.4-8                
 #>  [39] compiler_4.6.2              bit64_4.8.6                
-#>  [41] withr_3.0.3                 S7_1.0.0                   
-#>  [43] BiocParallel_1.46.0         DBI_1.3.0                  
+#>  [41] withr_3.0.3                 S7_1.0.1                   
+#>  [43] BiocParallel_1.46.0         DBI_1.4.0                  
 #>  [45] duckdb_2.0.1                biomaRt_2.68.6             
 #>  [47] MASS_7.3-66                 rappdirs_0.3.4             
 #>  [49] DelayedArray_0.38.2         rjson_0.2.23               
@@ -548,7 +548,7 @@ sessionInfo()
 #>  [75] bit_4.6.0                   tidyselect_1.2.1           
 #>  [77] SingleCellExperiment_1.34.0 locfit_1.5-9.12            
 #>  [79] Biostrings_2.80.2           knitr_1.52                 
-#>  [81] ProtGenerics_1.44.0         xfun_0.62                  
+#>  [81] ProtGenerics_1.44.0         xfun_0.63                  
 #>  [83] stringi_1.8.9               UCSC.utils_1.8.0           
 #>  [85] lazyeval_0.2.3              yaml_2.3.12                
 #>  [87] evaluate_1.0.5              codetools_0.2-20           
@@ -559,7 +559,7 @@ sessionInfo()
 #>  [97] svMisc_1.4.3                dbplyr_2.6.0               
 #>  [99] coda_0.19-4.1               png_0.1-9                  
 #> [101] bdsmatrix_1.3-7             XML_3.99-0.25              
-#> [103] parallel_4.6.2              ggplot2_4.0.4              
+#> [103] parallel_4.6.2              ggplot2_4.0.5              
 #> [105] readr_2.2.0                 blob_1.3.0                 
 #> [107] prettyunits_1.2.0           AnnotationFilter_1.36.0    
 #> [109] bitops_1.1-0                txdbmaker_1.8.0            

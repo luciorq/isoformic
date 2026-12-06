@@ -202,11 +202,11 @@ sessionInfo()
 #> loaded via a namespace (and not attached):
 #>  [1] gtable_0.3.6       jsonlite_2.0.0     dplyr_1.2.1        compiler_4.6.2    
 #>  [5] tidyselect_1.2.1   Rcpp_1.1.2         parallel_4.6.2     scales_1.4.0      
-#>  [9] yaml_2.3.12        fastmap_1.2.0      ggplot2_4.0.4      R6_2.6.1          
+#>  [9] yaml_2.3.12        fastmap_1.2.0      ggplot2_4.0.5      R6_2.6.1          
 #> [13] labeling_0.4.3     generics_0.1.4     knitr_1.52         ggrepel_0.9.8     
-#> [17] tibble_3.3.1       DBI_1.3.0          pillar_1.11.1      RColorBrewer_1.1-3
-#> [21] rlang_1.3.0        utf8_1.2.6         xfun_0.62          fs_2.1.0          
-#> [25] S7_1.0.0           otel_0.3.0         cli_3.6.6          withr_3.0.3       
+#> [17] tibble_3.3.1       DBI_1.4.0          pillar_1.11.1      RColorBrewer_1.1-3
+#> [21] rlang_1.3.0        utf8_1.2.6         xfun_0.63          fs_2.1.0          
+#> [25] S7_1.0.1           otel_0.3.0         cli_3.6.6          withr_3.0.3       
 #> [29] magrittr_2.0.5     digest_0.6.39      grid_4.6.2         lifecycle_1.0.5   
 #> [33] vctrs_0.7.3        evaluate_1.0.5     glue_1.8.1         farver_2.1.2      
 #> [37] duckdb_2.0.1       rmarkdown_2.32     tools_4.6.2        pkgconfig_2.0.3   
