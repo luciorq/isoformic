@@ -348,13 +348,13 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "mini_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/RtmpwiVsLj/mini_placenta"
+#> [1] "/tmp/RtmppGDNKg/mini_placenta"
 fs::dir_ls(out_dir)
-#> /tmp/RtmpwiVsLj/mini_placenta/assays
-#> /tmp/RtmpwiVsLj/mini_placenta/col_data.parquet
-#> /tmp/RtmpwiVsLj/mini_placenta/dea
-#> /tmp/RtmpwiVsLj/mini_placenta/experiment.parquet
-#> /tmp/RtmpwiVsLj/mini_placenta/tx_type_palette.parquet
+#> /tmp/RtmppGDNKg/mini_placenta/assays
+#> /tmp/RtmppGDNKg/mini_placenta/col_data.parquet
+#> /tmp/RtmppGDNKg/mini_placenta/dea
+#> /tmp/RtmppGDNKg/mini_placenta/experiment.parquet
+#> /tmp/RtmppGDNKg/mini_placenta/tx_type_palette.parquet
 ```
 
 ## Long reads with Oarfish
@@ -390,7 +390,7 @@ iso_long <- read_oarfish(
   inferential = TRUE
 )
 iso_long
-#> <IsoformicExperiment> isoformic_d777f5279d
+#> <IsoformicExperiment> isoformic_0ec558078d
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 3 [oarfish_num_processed, oarfish_num_mapped, oarfish_percent_mapped, oarfish_replicate_type, oarfish_num_replicates, oarfish_optimiser, oarfish_alignment_source, oarfish_prob_model, oarfish_qc_flag]
 #>   transcripts: 141 assayed from 3 genes
@@ -512,11 +512,11 @@ sessionInfo()
 #>   [3] tximport_1.40.0             magrittr_2.0.5             
 #>   [5] GenomicFeatures_1.64.0      farver_2.1.2               
 #>   [7] rmarkdown_2.32              fs_2.1.0                   
-#>   [9] BiocIO_1.22.0               vctrs_0.7.3                
+#>   [9] BiocIO_1.22.0               vctrs_0.7.4                
 #>  [11] memoise_2.0.1               Rsamtools_2.28.0           
 #>  [13] RCurl_1.98-1.20             htmltools_0.5.9            
 #>  [15] S4Arrays_1.12.1             progress_1.2.3             
-#>  [17] AnnotationHub_4.2.2         curl_8.2.0                 
+#>  [17] AnnotationHub_4.2.2         curl_8.3.0                 
 #>  [19] SparseArray_1.12.3          plyr_1.8.9                 
 #>  [21] httr2_1.3.0                 cachem_1.1.0               
 #>  [23] GenomicAlignments_1.48.0    lifecycle_1.0.5            

@@ -390,16 +390,16 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "preeclampsia_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/Rtmp95CRWC/preeclampsia_placenta"
+#> [1] "/tmp/RtmpDwdTlu/preeclampsia_placenta"
 fs::dir_ls(out_dir, recurse = TRUE)
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/assays
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/assays/abundance.parquet
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/col_data.parquet
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/dea
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/dea/deg.parquet
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/dea/det.parquet
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/experiment.parquet
-#> /tmp/Rtmp95CRWC/preeclampsia_placenta/tx_type_palette.parquet
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/assays
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/assays/abundance.parquet
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/col_data.parquet
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/dea
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/dea/deg.parquet
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/dea/det.parquet
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/experiment.parquet
+#> /tmp/RtmpDwdTlu/preeclampsia_placenta/tx_type_palette.parquet
 read_isoformic(out_dir)
 #> <IsoformicExperiment> preeclampsia_placenta
 #>   annotation : gencode_v50_chr_patch_hapl_scaff_annotation_gff3 (86,411 genes, 670,670 transcripts, 5,227,964 exons)
@@ -408,7 +408,7 @@ read_isoformic(out_dir)
 #>   assays     : abundance
 #>   gene assays: derived from transcript assays on demand
 #>   DE results : det (126,670 transcripts), deg (22,167 genes)
-#>   on disk    : /tmp/Rtmp95CRWC/preeclampsia_placenta
+#>   on disk    : /tmp/RtmpDwdTlu/preeclampsia_placenta
 ```
 
 Every other article starts from this object; the block below is all it
@@ -470,7 +470,7 @@ sessionInfo()
 #> [17] pillar_1.11.1      RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6        
 #> [21] xfun_0.63          fs_2.1.0           S7_1.0.1           otel_0.3.0        
 #> [25] cli_3.6.6          withr_3.0.3        magrittr_2.0.5     digest_0.6.39     
-#> [29] grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.3        evaluate_1.0.5    
+#> [29] grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.4        evaluate_1.0.5    
 #> [33] glue_1.8.1         farver_2.1.2       duckdb_2.0.1       rmarkdown_2.32    
 #> [37] tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
 ```
