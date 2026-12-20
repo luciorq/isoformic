@@ -348,13 +348,13 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "mini_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/RtmppGDNKg/mini_placenta"
+#> [1] "/tmp/RtmplnmGkK/mini_placenta"
 fs::dir_ls(out_dir)
-#> /tmp/RtmppGDNKg/mini_placenta/assays
-#> /tmp/RtmppGDNKg/mini_placenta/col_data.parquet
-#> /tmp/RtmppGDNKg/mini_placenta/dea
-#> /tmp/RtmppGDNKg/mini_placenta/experiment.parquet
-#> /tmp/RtmppGDNKg/mini_placenta/tx_type_palette.parquet
+#> /tmp/RtmplnmGkK/mini_placenta/assays
+#> /tmp/RtmplnmGkK/mini_placenta/col_data.parquet
+#> /tmp/RtmplnmGkK/mini_placenta/dea
+#> /tmp/RtmplnmGkK/mini_placenta/experiment.parquet
+#> /tmp/RtmplnmGkK/mini_placenta/tx_type_palette.parquet
 ```
 
 ## Long reads with Oarfish
@@ -390,7 +390,7 @@ iso_long <- read_oarfish(
   inferential = TRUE
 )
 iso_long
-#> <IsoformicExperiment> isoformic_0ec558078d
+#> <IsoformicExperiment> isoformic_f4027a5864
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 3 [oarfish_num_processed, oarfish_num_mapped, oarfish_percent_mapped, oarfish_replicate_type, oarfish_num_replicates, oarfish_optimiser, oarfish_alignment_source, oarfish_prob_model, oarfish_qc_flag]
 #>   transcripts: 141 assayed from 3 genes
@@ -505,7 +505,7 @@ sessionInfo()
 #>  [5] Seqinfo_1.2.0               IRanges_2.46.0             
 #>  [7] S4Vectors_0.50.3            BiocGenerics_0.58.1        
 #>  [9] generics_0.1.4              MatrixGenerics_1.24.0      
-#> [11] matrixStats_1.5.0           isoformic_0.1.3            
+#> [11] matrixStats_1.6.0           isoformic_0.1.3            
 #> 
 #> loaded via a namespace (and not attached):
 #>   [1] RColorBrewer_1.1-3          jsonlite_2.0.0             
@@ -548,15 +548,15 @@ sessionInfo()
 #>  [75] bit_4.6.0                   tidyselect_1.2.1           
 #>  [77] SingleCellExperiment_1.34.0 locfit_1.5-9.12            
 #>  [79] Biostrings_2.80.2           knitr_1.52                 
-#>  [81] ProtGenerics_1.44.0         xfun_0.63                  
+#>  [81] ProtGenerics_1.44.0         xfun_0.64                  
 #>  [83] stringi_1.8.9               UCSC.utils_1.8.0           
 #>  [85] lazyeval_0.2.3              yaml_2.3.12                
 #>  [87] evaluate_1.0.5              codetools_0.2-20           
 #>  [89] cigarillo_1.2.1             bbmle_1.0.26               
 #>  [91] tibble_3.3.1                qvalue_2.44.0              
-#>  [93] BiocManager_1.30.27         cli_3.6.6                  
+#>  [93] BiocManager_1.30.28         cli_3.6.6                  
 #>  [95] Rcpp_1.1.2                  GenomeInfoDb_1.48.0        
-#>  [97] svMisc_1.4.3                dbplyr_2.6.0               
+#>  [97] svMisc_1.6.1                dbplyr_2.6.1               
 #>  [99] coda_0.19-4.1               png_0.1-9                  
 #> [101] bdsmatrix_1.3-7             XML_3.99-0.25              
 #> [103] parallel_4.6.2              ggplot2_4.0.5              

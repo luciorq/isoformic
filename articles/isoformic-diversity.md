@@ -207,7 +207,7 @@ sessionInfo()
 #>  [9] fastmap_1.2.0      R6_2.6.1           labeling_0.4.3     generics_0.1.4    
 #> [13] knitr_1.52         ggrepel_0.9.8      tibble_3.3.1       DBI_1.4.0         
 #> [17] pillar_1.11.1      RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6        
-#> [21] xfun_0.63          fs_2.1.0           S7_1.0.1           otel_0.3.0        
+#> [21] xfun_0.64          fs_2.1.0           S7_1.0.1           otel_0.3.0        
 #> [25] cli_3.6.6          withr_3.0.3        magrittr_2.0.5     digest_0.6.39     
 #> [29] grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.4        evaluate_1.0.5    
 #> [33] glue_1.8.1         farver_2.1.2       duckdb_2.0.1       rmarkdown_2.32    
