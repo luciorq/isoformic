@@ -121,7 +121,7 @@ here from the small GFF3 bundled with the package.
 
 gff <- fs::path_package("isoformic", "extdata", "example.gff3.gz")
 exons <- prepare_exon_annotation("RBPJ", gff, output_path = tempdir())
-#> ℹ Parsing 'example.gff3.gz' (GFF) into '/tmp/RtmpFnq4IH/example_gff3'.
+#> ℹ Parsing 'example.gff3.gz' (GFF) into '/tmp/Rtmp3i9JEe/example_gff3'.
 head(exons)
 #> # A tibble: 6 × 12
 #>   gene_id      gene_name transcript_id transcript_name transcript_type haplotype
@@ -213,16 +213,16 @@ sessionInfo()
 #> [1] dplyr_1.2.1     isoformic_0.1.3
 #> 
 #> loaded via a namespace (and not attached):
-#>  [1] gtable_0.3.6       jsonlite_2.0.0     compiler_4.6.2     Rcpp_1.1.2        
+#>  [1] gtable_0.3.6       jsonlite_2.1.0     compiler_4.6.2     Rcpp_1.1.2        
 #>  [5] tidyselect_1.2.1   parallel_4.6.2     scales_1.4.0       yaml_2.3.12       
 #>  [9] fastmap_1.2.0      ggplot2_4.0.5      R6_2.6.1           labeling_0.4.3    
-#> [13] generics_0.1.4     knitr_1.52         ggrepel_0.9.8      tibble_3.3.1      
+#> [13] generics_0.1.4     knitr_1.53         ggrepel_0.9.8      tibble_3.3.1      
 #> [17] DBI_1.4.0          pillar_1.11.1      RColorBrewer_1.1-3 rlang_1.3.0       
 #> [21] utf8_1.2.6         xfun_0.64          fs_2.1.0           S7_1.0.1          
 #> [25] otel_0.3.0         cli_3.6.6          withr_3.0.3        magrittr_2.0.5    
 #> [29] digest_0.6.39      grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.4       
 #> [33] evaluate_1.0.5     glue_1.8.1         farver_2.1.2       duckdb_2.0.1      
-#> [37] rmarkdown_2.32     tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
+#> [37] rmarkdown_2.33     tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
 ```
 
 ## References

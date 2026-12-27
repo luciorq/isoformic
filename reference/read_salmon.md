@@ -92,7 +92,7 @@ names(quant_dirs) <- sub("_quant$", "", basename(quant_dirs))
 annot <- system.file("extdata", "mini_annotation", package = "isoformic")
 iso <- read_salmon(quant_dirs, annot_path = annot)
 iso
-#> <IsoformicExperiment> isoformic_50b7a2eac5
+#> <IsoformicExperiment> isoformic_b6678563ad
 #>   annotation : gencode_v50_mini_subset (15 genes, 158 transcripts, 1,802 exons)
 #>   samples    : 6
 #>   transcripts: 158 assayed from 15 genes

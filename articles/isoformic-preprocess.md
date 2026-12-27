@@ -348,13 +348,13 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "mini_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/RtmplnmGkK/mini_placenta"
+#> [1] "/tmp/RtmpEBJ2v8/mini_placenta"
 fs::dir_ls(out_dir)
-#> /tmp/RtmplnmGkK/mini_placenta/assays
-#> /tmp/RtmplnmGkK/mini_placenta/col_data.parquet
-#> /tmp/RtmplnmGkK/mini_placenta/dea
-#> /tmp/RtmplnmGkK/mini_placenta/experiment.parquet
-#> /tmp/RtmplnmGkK/mini_placenta/tx_type_palette.parquet
+#> /tmp/RtmpEBJ2v8/mini_placenta/assays
+#> /tmp/RtmpEBJ2v8/mini_placenta/col_data.parquet
+#> /tmp/RtmpEBJ2v8/mini_placenta/dea
+#> /tmp/RtmpEBJ2v8/mini_placenta/experiment.parquet
+#> /tmp/RtmpEBJ2v8/mini_placenta/tx_type_palette.parquet
 ```
 
 ## Long reads with Oarfish
@@ -390,7 +390,7 @@ iso_long <- read_oarfish(
   inferential = TRUE
 )
 iso_long
-#> <IsoformicExperiment> isoformic_f4027a5864
+#> <IsoformicExperiment> isoformic_07b968d245
 #>   annotation : gencode_v50_example_subset (69 genes, 1,914 transcripts, 18,656 exons)
 #>   samples    : 3 [oarfish_num_processed, oarfish_num_mapped, oarfish_percent_mapped, oarfish_replicate_type, oarfish_num_replicates, oarfish_optimiser, oarfish_alignment_source, oarfish_prob_model, oarfish_qc_flag]
 #>   transcripts: 141 assayed from 3 genes
@@ -508,10 +508,10 @@ sessionInfo()
 #> [11] matrixStats_1.6.0           isoformic_0.1.3            
 #> 
 #> loaded via a namespace (and not attached):
-#>   [1] RColorBrewer_1.1-3          jsonlite_2.0.0             
+#>   [1] RColorBrewer_1.1-3          jsonlite_2.1.0             
 #>   [3] tximport_1.40.0             magrittr_2.0.5             
 #>   [5] GenomicFeatures_1.64.0      farver_2.1.2               
-#>   [7] rmarkdown_2.32              fs_2.1.0                   
+#>   [7] rmarkdown_2.33              fs_2.1.0                   
 #>   [9] BiocIO_1.22.0               vctrs_0.7.4                
 #>  [11] memoise_2.0.1               Rsamtools_2.28.0           
 #>  [13] RCurl_1.98-1.20             htmltools_0.5.9            
@@ -547,7 +547,7 @@ sessionInfo()
 #>  [73] lattice_0.23-1              rtracklayer_1.72.0         
 #>  [75] bit_4.6.0                   tidyselect_1.2.1           
 #>  [77] SingleCellExperiment_1.34.0 locfit_1.5-9.12            
-#>  [79] Biostrings_2.80.2           knitr_1.52                 
+#>  [79] Biostrings_2.80.2           knitr_1.53                 
 #>  [81] ProtGenerics_1.44.0         xfun_0.64                  
 #>  [83] stringi_1.8.9               UCSC.utils_1.8.0           
 #>  [85] lazyeval_0.2.3              yaml_2.3.12                

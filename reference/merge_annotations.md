@@ -76,8 +76,8 @@ merged <- merge_annotations(
   annot_name = "example_diploid",
   overwrite = TRUE
 )
-#> ℹ Using cached annotation directory /tmp/RtmpEpJSEx/example_gff3.
-#> ℹ Using cached annotation directory /tmp/RtmpEpJSEx/example_gff3.
+#> ℹ Using cached annotation directory /tmp/Rtmpg5l7zX/example_gff3.
+#> ℹ Using cached annotation directory /tmp/Rtmpg5l7zX/example_gff3.
 tx <- read_parquet(file.path(merged, "annot_data_transcripts.parquet"))
 table(tx$haplotype)
 #> 

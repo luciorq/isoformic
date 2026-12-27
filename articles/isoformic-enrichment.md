@@ -211,12 +211,12 @@ sessionInfo()
 #> [1] dplyr_1.2.1     isoformic_0.1.3
 #> 
 #> loaded via a namespace (and not attached):
-#>  [1] Matrix_1.7-6        gtable_0.3.6        jsonlite_2.0.0     
+#>  [1] Matrix_1.7-6        gtable_0.3.6        jsonlite_2.1.0     
 #>  [4] compiler_4.6.2      tidyselect_1.2.1    Rcpp_1.1.2         
 #>  [7] parallel_4.6.2      scales_1.4.0        BiocParallel_1.46.0
 #> [10] yaml_2.3.12         fastmap_1.2.0       lattice_0.23-1     
 #> [13] ggplot2_4.0.5       R6_2.6.1            labeling_0.4.3     
-#> [16] generics_0.1.4      knitr_1.52          tibble_3.3.1       
+#> [16] generics_0.1.4      knitr_1.53          tibble_3.3.1       
 #> [19] DBI_1.4.0           RColorBrewer_1.1-3  pillar_1.11.1      
 #> [22] rlang_1.3.0         utf8_1.2.6          fastmatch_1.1-8    
 #> [25] xfun_0.64           fs_2.1.0            S7_1.0.1           
@@ -225,6 +225,6 @@ sessionInfo()
 #> [34] fgsea_1.38.0        cowplot_1.2.0       lifecycle_1.0.5    
 #> [37] vctrs_0.7.4         data.table_1.18.6.1 evaluate_1.0.5     
 #> [40] glue_1.8.1          farver_2.1.2        duckdb_2.0.1       
-#> [43] codetools_0.2-20    rmarkdown_2.32      tools_4.6.2        
+#> [43] codetools_0.2-20    rmarkdown_2.33      tools_4.6.2        
 #> [46] pkgconfig_2.0.3     htmltools_0.5.9
 ```

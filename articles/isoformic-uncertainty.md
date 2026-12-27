@@ -1294,14 +1294,14 @@ re-read from the Salmon directories with
 out_dir <- fs::path(tempdir(), "knockdown_uncertainty")
 invisible(write_isoformic(iso, out_dir, overwrite = TRUE))
 fs::dir_ls(fs::path(out_dir, "dea"))
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/dea/ambiguity.parquet
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/dea/confidence.parquet
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/dea/det.parquet
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/dea/uncertainty.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/dea/ambiguity.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/dea/confidence.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/dea/det.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/dea/uncertainty.parquet
 fs::dir_ls(fs::path(out_dir, "inf_reps")) |> head(3)
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/inf_reps/draw_0001.parquet
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/inf_reps/draw_0002.parquet
-#> /tmp/Rtmp1YcKcj/knockdown_uncertainty/inf_reps/draw_0003.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/inf_reps/draw_0001.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/inf_reps/draw_0002.parquet
+#> /tmp/RtmpCCot54/knockdown_uncertainty/inf_reps/draw_0003.parquet
 tx_uncertainty(read_isoformic(out_dir)) |> head(3)
 #> # A tibble: 3 × 19
 #>   transcript_id     gene_id gene_name transcript_name transcript_type mean_count
@@ -1345,17 +1345,17 @@ sessionInfo()
 #> [1] dplyr_1.2.1     isoformic_0.1.3
 #> 
 #> loaded via a namespace (and not attached):
-#>  [1] limma_3.68.5       gtable_0.3.6       jsonlite_2.0.0     crayon_1.5.3      
+#>  [1] limma_3.68.5       gtable_0.3.6       jsonlite_2.1.0     crayon_1.5.3      
 #>  [5] compiler_4.6.2     tidyselect_1.2.1   parallel_4.6.2     scales_1.4.0      
 #>  [9] statmod_1.5.3      yaml_2.3.12        fastmap_1.2.0      lattice_0.23-1    
 #> [13] ggplot2_4.0.5      R6_2.6.1           labeling_0.4.3     generics_0.1.4    
-#> [17] knitr_1.52         tibble_3.3.1       DBI_1.4.0          pillar_1.11.1     
+#> [17] knitr_1.53         tibble_3.3.1       DBI_1.4.0          pillar_1.11.1     
 #> [21] RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6         xfun_0.64         
 #> [25] fs_2.1.0           S7_1.0.1           otel_0.3.0         cli_3.6.6         
 #> [29] withr_3.0.3        magrittr_2.0.5     locfit_1.5-9.12    digest_0.6.39     
 #> [33] grid_4.6.2         edgeR_4.10.7       lifecycle_1.0.5    vctrs_0.7.4       
 #> [37] evaluate_1.0.5     glue_1.8.1         farver_2.1.2       duckdb_2.0.1      
-#> [41] rmarkdown_2.32     tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
+#> [41] rmarkdown_2.33     tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
 ```
 
 ## References

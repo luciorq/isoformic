@@ -390,16 +390,16 @@ Parquet files and restored with
 out_dir <- fs::path(tempdir(), "preeclampsia_placenta")
 iso <- write_isoformic(iso, out_dir, overwrite = TRUE)
 iso@data_path
-#> [1] "/tmp/RtmpPpOWqK/preeclampsia_placenta"
+#> [1] "/tmp/RtmpBpaokq/preeclampsia_placenta"
 fs::dir_ls(out_dir, recurse = TRUE)
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/assays
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/assays/abundance.parquet
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/col_data.parquet
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/dea
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/dea/deg.parquet
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/dea/det.parquet
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/experiment.parquet
-#> /tmp/RtmpPpOWqK/preeclampsia_placenta/tx_type_palette.parquet
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/assays
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/assays/abundance.parquet
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/col_data.parquet
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/dea
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/dea/deg.parquet
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/dea/det.parquet
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/experiment.parquet
+#> /tmp/RtmpBpaokq/preeclampsia_placenta/tx_type_palette.parquet
 read_isoformic(out_dir)
 #> <IsoformicExperiment> preeclampsia_placenta
 #>   annotation : gencode_v50_chr_patch_hapl_scaff_annotation_gff3 (86,411 genes, 670,670 transcripts, 5,227,964 exons)
@@ -408,7 +408,7 @@ read_isoformic(out_dir)
 #>   assays     : abundance
 #>   gene assays: derived from transcript assays on demand
 #>   DE results : det (126,670 transcripts), deg (22,167 genes)
-#>   on disk    : /tmp/RtmpPpOWqK/preeclampsia_placenta
+#>   on disk    : /tmp/RtmpBpaokq/preeclampsia_placenta
 ```
 
 Every other article starts from this object; the block below is all it
@@ -463,15 +463,15 @@ sessionInfo()
 #> [1] dplyr_1.2.1     isoformic_0.1.3
 #> 
 #> loaded via a namespace (and not attached):
-#>  [1] gtable_0.3.6       jsonlite_2.0.0     compiler_4.6.2     crayon_1.5.3      
+#>  [1] gtable_0.3.6       jsonlite_2.1.0     compiler_4.6.2     crayon_1.5.3      
 #>  [5] tidyselect_1.2.1   parallel_4.6.2     scales_1.4.0       yaml_2.3.12       
 #>  [9] fastmap_1.2.0      ggplot2_4.0.5      R6_2.6.1           labeling_0.4.3    
-#> [13] generics_0.1.4     knitr_1.52         tibble_3.3.1       DBI_1.4.0         
+#> [13] generics_0.1.4     knitr_1.53         tibble_3.3.1       DBI_1.4.0         
 #> [17] pillar_1.11.1      RColorBrewer_1.1-3 rlang_1.3.0        utf8_1.2.6        
 #> [21] xfun_0.64          fs_2.1.0           S7_1.0.1           otel_0.3.0        
 #> [25] cli_3.6.6          withr_3.0.3        magrittr_2.0.5     digest_0.6.39     
 #> [29] grid_4.6.2         lifecycle_1.0.5    vctrs_0.7.4        evaluate_1.0.5    
-#> [33] glue_1.8.1         farver_2.1.2       duckdb_2.0.1       rmarkdown_2.32    
+#> [33] glue_1.8.1         farver_2.1.2       duckdb_2.0.1       rmarkdown_2.33    
 #> [37] tools_4.6.2        pkgconfig_2.0.3    htmltools_0.5.9
 ```
 
