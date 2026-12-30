@@ -30,11 +30,19 @@ mock_download_ok <- function(url, destfile, ...) {
   0L
 }
 
+# New attempts of a failed request start at once
+local_no_waits <- function(envir = parent.frame()) {
+  waits <- the_network$waits
+  the_network$waits <- numeric(length(waits))
+  withr::defer(assign("waits", waits, envir = the_network), envir = envir)
+}
+
 local_download_mocks <- function(
   listings,
   download = mock_download_ok,
   envir = parent.frame()
 ) {
+  local_no_waits(envir = envir)
   testthat::local_mocked_bindings(
     has_internet = function(...) TRUE,
     .package = "curl",
@@ -593,6 +601,7 @@ testthat::test_that("download_reference resolves FANTOM CAT files and companion 
 
 # Mocks a listing that always fails and counts its calls; any download fails.
 local_failed_listing <- function(internet = TRUE, envir = parent.frame()) {
+  local_no_waits(envir = envir)
   calls <- new.env(parent = emptyenv())
   calls$urls <- character()
   testthat::local_mocked_bindings(
@@ -1066,4 +1075,348 @@ testthat::test_that("the NCBI fallback URL includes the assembly directory", {
       "GCF_009914755.1_T2T-CHM13v2.0_genomic.fna.gz"
     )
   )
+})
+
+# New attempts and unreachable servers ----------------------------------------
+
+testthat::test_that("http_error_status reads the status and not other numbers", {
+  url <- "https://host.org/release_404/file 500 .gz"
+  testthat::expect_identical(
+    http_error_status(
+      paste0("cannot open URL '", url, "': HTTP status was '404 Not Found'"),
+      url
+    ),
+    404L
+  )
+  testthat::expect_identical(
+    # As in the Russian translation of R, with the reason of the error after it
+    http_error_status(
+      c(
+        paste0(
+          "\u043d\u0435 \u043c\u043e\u0433\u0443 URL ",
+          url,
+          ": \u0441\u0442\u0430\u0442\u0443\u0441 HTTP '503 Service Unavailable'"
+        ),
+        "cannot open the connection"
+      ),
+      url
+    ),
+    503L
+  )
+  for (message in c(
+    "Failed to connect to host.org port 443 after 78 ms",
+    "SSL_ERROR_SYSCALL in connection to host.org:443 ",
+    "Timeout of 500 seconds was reached",
+    paste0("download from '", url, "' failed")
+  )) {
+    testthat::expect_identical(http_error_status(message, url), NA_integer_)
+  }
+})
+
+testthat::test_that("a download that fails for a passing reason is tried again", {
+  seen <- new.env(parent = emptyenv())
+  seen$tries <- 0L
+  local_download_mocks(
+    rlang::list2(
+      "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/" = gencode_human_listing
+    ),
+    download = function(url, destfile, ...) {
+      seen$tries <- seen$tries + 1L
+      if (seen$tries == 1L) {
+        writeLines("partial", destfile)
+        warning("URL: status was 'Could not connect to server'")
+        stop("download failed", call. = FALSE)
+      }
+      if (seen$tries == 2L) {
+        return(1L)
+      }
+      mock_download_ok(url, destfile)
+    }
+  )
+  out <- withr::local_tempdir()
+  messages <- testthat::capture_messages(
+    testthat::expect_no_warning(
+      res <- download_reference(version = "50", output_path = out)
+    )
+  )
+  testthat::expect_identical(seen$tries, 3L)
+  testthat::expect_identical(readLines(res), "content")
+  testthat::expect_length(fs::dir_ls(out), 1L)
+  testthat::expect_match(
+    paste(messages, collapse = ""),
+    "Could not connect to server[\\s\\S]*attempt 2 of 5[\\s\\S]*attempt 3 of 5",
+    perl = TRUE
+  )
+})
+
+testthat::test_that("a missing file is not tried again and a busy server is, up to the limit", {
+  seen <- new.env(parent = emptyenv())
+  seen$tries <- 0L
+  status <- "404 Not Found"
+  local_download_mocks(
+    list(),
+    download = function(url, destfile, ...) {
+      seen$tries <- seen$tries + 1L
+      warning("cannot open URL '", url, "': HTTP status was '", status, "'")
+      stop("cannot open URL '", url, "'", call. = FALSE)
+    }
+  )
+  out <- withr::local_tempdir()
+  get <- function(...) {
+    suppressMessages(download_reference_url(
+      "https://host.org/annotation.gff3.gz",
+      output_path = out,
+      ...
+    ))
+  }
+  err <- testthat::expect_error(
+    testthat::expect_no_warning(get()),
+    class = "isoformic_download_reference_error"
+  )
+  testthat::expect_identical(seen$tries, 1L)
+  testthat::expect_match(conditionMessage(err), "404 Not Found")
+  testthat::expect_match(conditionMessage(err), "may have moved")
+
+  seen$tries <- 0L
+  status <- "503 Service Unavailable"
+  err <- testthat::expect_error(
+    get(),
+    class = "isoformic_download_reference_error"
+  )
+  testthat::expect_identical(seen$tries, 5L)
+  testthat::expect_match(conditionMessage(err), "5 attempts")
+  testthat::expect_match(conditionMessage(err), "try again later")
+
+  # No new attempt after the time limit of the call
+  seen$tries <- 0L
+  testthat::expect_error(
+    get(timeout_limit = 0),
+    class = "isoformic_download_reference_error"
+  )
+  testthat::expect_identical(seen$tries, 1L)
+  testthat::expect_length(fs::dir_ls(out), 0L)
+})
+
+testthat::test_that("warnings of a request that works are kept", {
+  testthat::expect_warning(
+    res <- send_request(
+      function() {
+        warning("downloaded length 1 != reported length 2")
+        "value"
+      },
+      url = "https://host.org/",
+      max_seconds = 10
+    ),
+    "reported length"
+  )
+  testthat::expect_identical(res$value, "value")
+})
+
+testthat::test_that("a server that cannot be reached is not reported as a missing release", {
+  local_no_waits()
+  # Nothing listens on this port, so the connection is refused
+  messages <- testthat::capture_messages({
+    files <- list_remote_dir("http://127.0.0.1:1/release_50/")
+  })
+  testthat::expect_length(messages, 4L)
+  testthat::expect_match(messages[[4L]], "attempt 5 of 5")
+  testthat::expect_identical(as.character(files), character())
+  testthat::expect_type(attr(files, "failure"), "character")
+  testthat::expect_false(is_listing(files))
+  testthat::expect_false(is_listing(NULL))
+  testthat::expect_true(is_listing(character()))
+
+  seen <- new.env(parent = emptyenv())
+  seen$urls <- character()
+  testthat::local_mocked_bindings(
+    has_internet = function(...) TRUE,
+    .package = "curl"
+  )
+  testthat::local_mocked_bindings(
+    list_remote_dir = function(url, ...) {
+      seen$urls <- c(seen$urls, url)
+      structure(character(), failure = "Could not connect to server")
+    }
+  )
+  out <- local_cache_dir(c(
+    "GRCh38.p14.genome.fa.gz",
+    "Mus_musculus.GRCm39.116.chr_patch_hapl_scaff.gff3.gz",
+    "GCF_000001635.27_GRCm39_genomic.gff.gz"
+  ))
+  requests <- list(
+    list(reference = "gencode", version = "50"),
+    list(reference = "ensembl", version = "116"),
+    list(reference = "ncbi", accession = "GCF_000001405.40"),
+    list(reference = "mane"),
+    list(reference = "fantom", file_type = "gtf")
+  )
+  for (request in requests) {
+    err <- testthat::expect_error(
+      suppressMessages(do.call(
+        download_reference,
+        c(request, list(output_path = out))
+      )),
+      class = "isoformic_download_reference_connection_error"
+    )
+    testthat::expect_s3_class(err, "isoformic_download_reference_error")
+    testthat::expect_match(conditionMessage(err), "Could not connect to server")
+    testthat::expect_no_match(conditionMessage(err), "was not found")
+  }
+  # The parent directory is not asked too
+  testthat::expect_length(seen$urls, length(requests))
+  # The cached genome still stands in
+  res <- suppressMessages(download_reference(
+    version = "50",
+    file_type = "genome_fasta",
+    output_path = out
+  ))
+  testthat::expect_equal(fs::path_file(res), "GRCh38.p14.genome.fa.gz")
+  # And the cached annotations
+  res <- suppressMessages(download_reference(
+    reference = "ensembl",
+    version = "116",
+    organism = "mouse",
+    output_path = out
+  ))
+  testthat::expect_match(res, "Mus_musculus.GRCm39.116", fixed = TRUE)
+  res <- suppressMessages(download_reference(
+    reference = "ncbi",
+    accession = "GCF_000001635.27",
+    output_path = out
+  ))
+  testthat::expect_match(res, "GCF_000001635.27_GRCm39", fixed = TRUE)
+})
+
+testthat::test_that("only failures that can pass are tried again", {
+  http <- "https://host.org/x"
+  ftp <- "ftp://host.org/x"
+  passing <- function(status, url) is_transient_failure(status, url)
+  for (status in c(NA, 408L, 425L, 429L, 500L, 503L)) {
+    testthat::expect_true(passing(status, http))
+  }
+  for (status in c(400L, 401L, 403L, 404L, 410L)) {
+    testthat::expect_false(passing(status, http))
+  }
+  # FTP: 4xx is a busy server and 550 a missing file
+  testthat::expect_true(passing(421L, ftp))
+  testthat::expect_true(passing(NA_integer_, ftp))
+  testthat::expect_false(passing(550L, ftp))
+  testthat::expect_false(passing(NA_integer_, "file:///tmp/x"))
+  testthat::expect_false(is_transient_failure(
+    NA_integer_,
+    http,
+    "status was 'Failed writing received data to disk/application'"
+  ))
+})
+
+testthat::test_that("a listing separates a missing directory from a failed request", {
+  answer <- new.env(parent = emptyenv())
+  testthat::local_mocked_bindings(
+    send_request = function(...) {
+      list(cnd = simpleError("x"), status = answer$status, reason = "why")
+    }
+  )
+  for (status in c(404L, 410L)) {
+    answer$status <- status
+    testthat::expect_null(list_remote_dir("https://host.org/"))
+  }
+  for (status in c(NA, 403L, 429L, 503L)) {
+    answer$status <- status
+    files <- list_remote_dir("https://host.org/")
+    testthat::expect_identical(attr(files, "failure"), "why")
+  }
+})
+
+testthat::test_that("a connection that comes back is not reported as a missing release", {
+  checks <- new.env(parent = emptyenv())
+  checks$n <- 0L
+  testthat::local_mocked_bindings(
+    has_internet = function(...) {
+      checks$n <- checks$n + 1L
+      checks$n > 1L
+    },
+    .package = "curl"
+  )
+  testthat::expect_error(
+    suppressMessages(download_reference(
+      version = "50",
+      output_path = withr::local_tempdir()
+    )),
+    class = "isoformic_download_reference_connection_error"
+  )
+})
+
+testthat::test_that("local failures and external programs are not tried again", {
+  seen <- new.env(parent = emptyenv())
+  seen$tries <- 0L
+  seen$extra <- NULL
+  local_download_mocks(
+    list(),
+    download = function(url, destfile, ..., extra) {
+      seen$tries <- seen$tries + 1L
+      seen$extra <- extra
+      warning("call had nonzero exit status")
+      22L
+    }
+  )
+  out <- withr::local_tempdir()
+  get <- function(...) {
+    suppressMessages(download_reference_url(
+      "https://host.org/annotation.gff3.gz",
+      output_path = out,
+      ...
+    ))
+  }
+  withr::local_options(download.file.extra = "--silent")
+  err <- testthat::expect_error(
+    get(method = "curl"),
+    class = "isoformic_download_reference_error"
+  )
+  testthat::expect_identical(seen$tries, 1L)
+  testthat::expect_identical(seen$extra, c("--fail", "--location", "--silent"))
+  testthat::expect_no_match(conditionMessage(err), "busy")
+  # The method that "auto" stands for
+  withr::local_options(download.file.method = "wget")
+  testthat::expect_error(get(), class = "isoformic_download_reference_error")
+  testthat::expect_identical(seen$tries, 2L)
+  testthat::expect_identical(seen$extra, "--silent")
+
+  # A path that cannot be written: the server is not asked
+  fs::dir_create(fs::path(out, "annotation.gff3.gz.part"))
+  testthat::expect_error(
+    download_reference_file(
+      "https://host.org/annotation.gff3.gz",
+      as.character(fs::path(out, "annotation.gff3.gz"))
+    ),
+    "Cannot write",
+    class = "isoformic_download_reference_error"
+  )
+  testthat::expect_identical(seen$tries, 2L)
+})
+
+testthat::test_that("a server that does not answer is given up after the limit", {
+  local_no_waits()
+  no_answer <- the_network$no_answer
+  withr::defer(assign("no_answer", no_answer, envir = the_network))
+  tries <- function(reason) {
+    res <- suppressMessages(send_request(
+      function() stop(reason, call. = FALSE),
+      url = "https://host.org/",
+      max_seconds = 3600
+    ))
+    res$tries
+  }
+  silent <- c(
+    "status was 'Could not connect to server'",
+    "Timeout of 3600 seconds was reached"
+  )
+  for (reason in silent) {
+    testthat::expect_identical(tries(reason), 5L)
+  }
+  the_network$no_answer <- 0
+  for (reason in silent) {
+    testthat::expect_identical(tries(reason), 1L)
+  }
+  # A transfer that was cut has its whole time limit
+  testthat::expect_identical(tries("Transferred a partial file"), 5L)
 })

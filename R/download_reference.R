@@ -31,7 +31,12 @@
 #' in `output_path` is used without contacting the server. Otherwise, when
 #' the directory cannot be listed (a transient server error, or no
 #' connection) and exactly one file in `output_path` matches the request,
-#' that file is used with a message. A GENCODE genome must be of the
+#' that file is used with a message. A connection that fails, and an answer
+#' of a busy server (HTTP 5xx, 408, 425 and 429), are tried again up to four
+#' times, after 1, 2, 4 and 8 seconds; downloads with `method = "wget"` or
+#' `"curl"` are not, because these programs do not tell R why they failed. A
+#' server that does not answer is given up after one minute, or after the
+#' first attempt when that takes longer. A GENCODE genome must be of the
 #' release's assembly, and an Ensembl `region = "all"` annotation must be
 #' the `chr_patch_hapl_scaff` file; requests for the current Ensembl or
 #' MANE release always need the listing. Any other
@@ -71,8 +76,9 @@
 #'   or `"refseq"`.
 #' @param output_path Directory where the file is saved. Defaults to
 #'   `":cache:"`, the package cache (see [get_isoformic_cache()]).
-#' @param timeout_limit Maximum time in seconds for the download. Takes
-#'   precedence over `options("timeout")`. Defaults to `3600`.
+#' @param timeout_limit Maximum time in seconds for each attempt of the
+#'   download; a failed download is not started again after this time.
+#'   `options("timeout")` is used when it is larger. Defaults to `3600`.
 #' @param method Method used by [utils::download.file()]. Defaults to
 #'   `"auto"`.
 #'
@@ -85,6 +91,10 @@
 #' * `isoformic_download_reference_release_not_found_error`: the release
 #'   (or species, assembly) directory does not exist; for GENCODE the
 #'   message lists the latest available releases.
+#' * `isoformic_download_reference_connection_error` (also of class
+#'   `isoformic_download_reference_error`): the server did not answer, or
+#'   refused to list the directory, in every attempt. Nothing is known about
+#'   the release, so try again later.
 #' * `isoformic_download_reference_file_not_found_error`: the release exists
 #'   but has no file of the requested type; the message lists the candidate
 #'   files found.
@@ -305,8 +315,12 @@ resolve_fantom_file <- function(version, file_type, cache_dir) {
     return(cached)
   }
   files <- list_reference_dir(dir_url)
-  if (is.null(files)) {
-    abort_release_not_found(paste0("FANTOM CAT ", level), dir_url)
+  if (!is_listing(files)) {
+    abort_release_not_found(
+      paste0("FANTOM CAT ", level),
+      dir_url,
+      listing = files
+    )
   }
   pick_remote_file(
     files = files,
@@ -517,18 +531,41 @@ normalize_gencode_version <- function(version, organism) {
 }
 
 #' Abort because a remote directory could not be listed
+#'
+#' `listing` is what `list_reference_dir()` returned: when the server could
+#' not be reached, the error says so, because nothing is known about the
+#' release.
 #' @keywords internal
 #' @noRd
-abort_release_not_found <- function(what, url, releases = character()) {
+abort_release_not_found <- function(
+  what,
+  url,
+  releases = character(),
+  listing = NULL
+) {
   # A failed listing without a connection is reported as such
   check_internet()
+  reason <- attr(listing, "failure", exact = TRUE)
+  if (!is.null(reason)) {
+    cli::cli_abort(
+      message = c(
+        x = "Could not list {.url {url}} to look for {what}.",
+        i = "Reason: {reason}",
+        i = "The server may be busy or down: try again later."
+      ),
+      class = c(
+        "isoformic_download_reference_connection_error",
+        "isoformic_download_reference_error"
+      )
+    )
+  }
   cli::cli_abort(
     message = c(
       x = "{what} was not found at {.url {url}}.",
       i = if (length(releases)) {
         "Latest available releases: {.val {utils::tail(releases, 5)}}."
       } else {
-        "Check the name/version and the connection."
+        "Check the name/version."
       }
     ),
     class = "isoformic_download_reference_release_not_found_error"
@@ -610,8 +647,12 @@ resolve_gencode_file <- function(
     return(cached)
   }
   files <- list_reference_dir(release_url)
-  if (is.null(files)) {
-    available <- list_reference_dir(base_url)
+  if (!is_listing(files)) {
+    # The releases are for the error of a missing one and for the check of a
+    # cached genome: a server that does not answer is not asked again for less
+    available <- if (is.null(files) || identical(file_type, "genome_fasta")) {
+      list_reference_dir(base_url)
+    }
     releases <- sort_releases(grep(
       "^release_",
       available %||% character(),
@@ -619,7 +660,7 @@ resolve_gencode_file <- function(
     ))
     # A cached genome stands in only when the release may exist: when the
     # base directory was listed, the release must be in it
-    release_listed <- is.null(available) ||
+    release_listed <- !is_listing(available) ||
       paste0("release_", version) %in% available
     if (identical(file_type, "genome_fasta") && release_listed) {
       cached <- cached_fallback(
@@ -639,7 +680,8 @@ resolve_gencode_file <- function(
     abort_release_not_found(
       paste0("GENCODE release ", version, " for ", organism),
       release_url,
-      releases
+      releases,
+      listing = files
     )
   }
   pick_remote_file(
@@ -802,7 +844,9 @@ resolve_ensembl_file <- function(
   species <- tolower(species)
   dir_url <- ensembl_dir_url(version, species, division, file_type)
   files <- list_reference_dir(dir_url)
-  if (is.null(files) && !is.null(version) && file_type %in% c("gff", "gtf")) {
+  if (
+    !is_listing(files) && !is.null(version) && file_type %in% c("gff", "gtf")
+  ) {
     species_file <- paste0(
       toupper(substr(species, 1L, 1L)),
       substr(species, 2L, nchar(species))
@@ -822,7 +866,7 @@ resolve_ensembl_file <- function(
       return(cached)
     }
   }
-  if (is.null(files)) {
+  if (!is_listing(files)) {
     abort_release_not_found(
       paste0(
         "Ensembl ",
@@ -832,7 +876,8 @@ resolve_ensembl_file <- function(
         " for ",
         species
       ),
-      dir_url
+      dir_url,
+      listing = files
     )
   }
   pattern <- ensembl_file_pattern(file_type, region)
@@ -991,7 +1036,7 @@ resolve_ncbi_file <- function(accession, file_type, cache_dir) {
     cached
   }
   dirs <- list_reference_dir(parent_url)
-  if (is.null(dirs)) {
+  if (!is_listing(dirs)) {
     cached <- fallback(parent_url)
     if (!is.null(cached)) {
       return(cached)
@@ -1006,18 +1051,23 @@ resolve_ncbi_file <- function(accession, file_type, cache_dir) {
     abort_release_not_found(
       paste0("NCBI assembly ", accession),
       parent_url,
-      grep("^GC", dirs %||% character(), value = TRUE)
+      grep("^GC", dirs %||% character(), value = TRUE),
+      listing = dirs
     )
   }
   assembly_dir <- assembly_dir[[1L]]
   dir_url <- paste0(parent_url, assembly_dir, "/")
   files <- list_reference_dir(dir_url)
-  if (is.null(files)) {
+  if (!is_listing(files)) {
     cached <- fallback(dir_url)
     if (!is.null(cached)) {
       return(cached)
     }
-    abort_release_not_found(paste0("NCBI assembly ", accession), dir_url)
+    abort_release_not_found(
+      paste0("NCBI assembly ", accession),
+      dir_url,
+      listing = files
+    )
   }
   pick_remote_file(
     files = files,
@@ -1082,8 +1132,8 @@ resolve_mane_file <- function(version, mane_source, file_type, cache_dir) {
     }
   }
   files <- list_reference_dir(dir_url)
-  if (is.null(files)) {
-    available <- list_reference_dir(base)
+  if (!is_listing(files)) {
+    available <- if (is.null(files)) list_reference_dir(base)
     releases <- grep("^release_", available %||% character(), value = TRUE)
     abort_release_not_found(
       paste0(
@@ -1091,7 +1141,8 @@ resolve_mane_file <- function(version, mane_source, file_type, cache_dir) {
         if (is.null(version)) "current release" else paste("release", version)
       ),
       dir_url,
-      releases
+      releases,
+      listing = files
     )
   }
   suffix <- switch(
@@ -1126,31 +1177,158 @@ check_internet <- function() {
   invisible(TRUE)
 }
 
+#' Seconds to wait before each new attempt of a failed request
+#'
+#' The public servers refuse some connections when they are busy, and the
+#' next attempt often works. The tests set the waits to zero.
+#' @keywords internal
+#' @noRd
+the_network <- new.env(parent = emptyenv())
+the_network$waits <- c(1, 2, 4, 8)
+# Seconds after which a server that does not answer is given up
+the_network$no_answer <- 60
+
+#' HTTP error status named by the messages of a failed request, or `NA`
+#'
+#' R reports it as `HTTP status was '404 Not Found'`, translated in other
+#' languages, so only the quoted number is matched. The URL is removed
+#' first, and a port (`host:443`) or a number after a space (a time in
+#' seconds) is not a status.
+#' @keywords internal
+#' @noRd
+http_error_status <- function(messages, url) {
+  text <- gsub(url, "", paste(messages, collapse = " "), fixed = TRUE)
+  match <- regmatches(text, regexpr("[^0-9A-Za-z :][45][0-9]{2} ", text))
+  if (!length(match)) {
+    return(NA_integer_)
+  }
+  as.integer(gsub("[^0-9]", "", match))
+}
+
+#' Can a failed request work when it is sent again?
+#'
+#' True for a failed connection (no `status`) and for the answers of a busy
+#' server: HTTP 5xx, 408, 425 and 429, or FTP 4xx (FTP uses 5xx for a file
+#' that does not exist). Not for a file that cannot be written.
+#' @keywords internal
+#' @noRd
+is_transient_failure <- function(status, url, reason = "") {
+  if (!grepl("^(https?|ftp)://", url)) {
+    return(FALSE)
+  }
+  if (is.na(status)) {
+    # The texts of libcurl are not translated
+    return(!grepl("writing (output|received data)", reason))
+  }
+  if (startsWith(url, "ftp://")) {
+    return(status < 500L)
+  }
+  status >= 500L || status %in% c(408L, 425L, 429L)
+}
+
+#' Run a request, again after a wait when it fails for a passing reason
+#'
+#' @param request Function without arguments that sends the request and
+#'   signals an error when it fails.
+#' @param max_seconds No new attempt starts after this time. A server that
+#'   does not answer at all is given up after one minute, so that the caller
+#'   can go on to a cached file or the next mirror.
+#' @param retry `FALSE` to send the request once.
+#' @returns A list with the `value` of `request()`, or with the `reason`
+#'   (text), the HTTP or FTP `status`, whether the failure is `transient`,
+#'   the number of `tries` and the condition (`cnd`) of the last failure.
+#' @keywords internal
+#' @noRd
+send_request <- function(request, url, max_seconds, retry = TRUE) {
+  waits <- if (retry) the_network$waits else numeric()
+  started <- Sys.time()
+  # R names the cause (the HTTP status) in a warning before the error
+  seen <- new.env(parent = emptyenv())
+  for (i in seq_len(length(waits) + 1L)) {
+    seen$warnings <- list()
+    res <- rlang::try_fetch(
+      list(
+        value = withCallingHandlers(
+          request(),
+          warning = function(cnd) {
+            seen$warnings <- c(seen$warnings, list(cnd))
+            rlang::cnd_muffle(cnd)
+          }
+        )
+      ),
+      error = function(cnd) list(cnd = cnd)
+    )
+    if (is.null(res$cnd)) {
+      for (cnd in seen$warnings) {
+        rlang::cnd_signal(cnd)
+      }
+      return(res)
+    }
+    messages <- unique(vapply(
+      c(seen$warnings, list(res$cnd)),
+      conditionMessage,
+      character(1L)
+    ))
+    res$status <- http_error_status(messages, url)
+    res$reason <- paste(messages, collapse = "; ")
+    res$transient <- retry &&
+      is_transient_failure(res$status, url, res$reason)
+    res$tries <- i
+    elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
+    # R names the `timeout` option, also when the system gave up earlier
+    no_answer <- grepl(
+      "connect to server|Timeout (of [0-9]+ seconds )?was reached",
+      res$reason
+    )
+    if (
+      i > length(waits) ||
+        !res$transient ||
+        elapsed >= max_seconds ||
+        (no_answer && elapsed >= the_network$no_answer)
+    ) {
+      return(res)
+    }
+    cli::cli_inform(c(
+      "!" = "Request to {.url {url}} failed: {res$reason}",
+      i = "Trying again in {waits[[i]]} second{?s} (attempt {i + 1} of {length(waits) + 1})."
+    ))
+    Sys.sleep(waits[[i]])
+  }
+}
+
 #' List the entries of a remote directory served as an HTML index
 #'
 #' Returns the file and directory names (without trailing slashes) found in
 #' the `href` attributes of the index page, or `NULL` when the directory
-#' cannot be read (for example a 404 for a release that does not exist).
+#' does not exist (a 404 for a release that does not exist). When the server
+#' does not answer or refuses the request, also after new attempts, the
+#' result is an empty vector with the reason in the attribute `failure`: see
+#' `is_listing()`.
 #'
 #' @keywords internal
 #' @noRd
 list_remote_dir <- function(url, timeout = 60) {
-  html <- rlang::try_fetch(
-    withr::with_options(
-      list(timeout = max(timeout, getOption("timeout", 60))),
-      {
-        con <- url(url, open = "rb")
-        withr::defer(close(con))
-        readLines(con, warn = FALSE, encoding = "UTF-8")
-      }
-    ),
-    error = function(cnd) NULL,
-    warning = function(cnd) NULL
+  timeout <- max(timeout, getOption("timeout", 60))
+  res <- send_request(
+    function() {
+      withr::local_options(list(timeout = timeout))
+      con <- url(url, open = "rb")
+      withr::defer(close(con))
+      readLines(con, warn = FALSE, encoding = "UTF-8")
+    },
+    url = url,
+    max_seconds = the_network$no_answer
   )
-  if (is.null(html)) {
-    return(NULL)
+  if (!is.null(res$cnd)) {
+    missing_dir <- res$status %in%
+      c(404L, 410L) ||
+      !grepl("^(https?|ftp)://", url)
+    if (missing_dir) {
+      return(NULL)
+    }
+    return(structure(character(), failure = res$reason))
   }
-  hrefs <- regmatches(html, gregexpr('href="[^"]+"', html))
+  hrefs <- regmatches(res$value, gregexpr('href="[^"]+"', res$value))
   hrefs <- unlist(hrefs, use.names = FALSE)
   hrefs <- sub('^href="', "", sub('"$', "", hrefs))
   hrefs <- hrefs[!grepl("^(\\?|/|\\.\\./|#|http)", hrefs)]
@@ -1158,7 +1336,17 @@ list_remote_dir <- function(url, timeout = 60) {
   unique(hrefs[nzchar(hrefs)])
 }
 
-#' List a remote directory, or return `NULL` without a connection
+#' Did `list_reference_dir()` return the content of the directory?
+#'
+#' `FALSE` when the directory does not exist (`NULL`) and when the server
+#' could not be reached (the attribute `failure`).
+#' @keywords internal
+#' @noRd
+is_listing <- function(files) {
+  !is.null(files) && is.null(attr(files, "failure", exact = TRUE))
+}
+
+#' List a remote directory, as `list_remote_dir()`
 #'
 #' Skips the request when `curl` reports no connection, so that resolvers
 #' fall back to cached files quickly offline.
@@ -1169,7 +1357,7 @@ list_reference_dir <- function(url) {
   if (
     requireNamespace("curl", quietly = TRUE) && !isTRUE(curl::has_internet())
   ) {
-    return(NULL)
+    return(structure(character(), failure = "no internet connection"))
   }
   list_remote_dir(url)
 }
@@ -1239,41 +1427,70 @@ download_reference_file <- function(
   }
   part_path <- paste0(full_output_path, ".part")
   withr::defer(if (fs::file_exists(part_path)) fs::file_delete(part_path))
+  # A directory that cannot be written is not a failure of the server
+  if (!file.create(part_path, showWarnings = FALSE)) {
+    cli::cli_abort(
+      message = c(x = "Cannot write to {.path {part_path}}."),
+      class = "isoformic_download_reference_error"
+    )
+  }
   cli::cli_inform(c(i = "Downloading {.url {download_url}}."))
-  status <- withr::with_options(
-    list(timeout = max(unlist(options("timeout")), timeout_limit)),
-    rlang::try_fetch(
-      utils::download.file(
+  if (identical(method, "auto")) {
+    method <- getOption("download.file.method", "auto")
+  }
+  extra <- getOption("download.file.extra")
+  if (identical(method, "curl")) {
+    # Without these, curl saves the error page of the server as the file and
+    # does not follow redirects
+    extra <- c("--fail", "--location", extra)
+  }
+  res <- send_request(
+    function() {
+      withr::local_options(
+        list(timeout = max(getOption("timeout", 60), timeout_limit))
+      )
+      status <- utils::download.file(
         url = download_url,
         destfile = part_path,
         method = method,
         mode = "wb",
-        quiet = !rlang::is_interactive()
-      ),
-      error = function(cnd) {
-        cli::cli_abort(
-          message = c(
-            x = "Failed to download {.url {download_url}}.",
-            i = "Original error: {conditionMessage(cnd)}"
-          ),
-          class = "isoformic_download_reference_error",
-          parent = cnd
+        quiet = !rlang::is_interactive(),
+        extra = extra
+      )
+      size <- if (fs::file_exists(part_path)) {
+        as.numeric(fs::file_size(part_path))
+      } else {
+        0
+      }
+      if (!identical(as.integer(status), 0L) || !isTRUE(size > 0)) {
+        stop(
+          "the download did not complete (status ",
+          status,
+          ", ",
+          size,
+          " bytes)",
+          call. = FALSE
         )
       }
-    )
+    },
+    url = download_url,
+    max_seconds = timeout_limit,
+    # The programs `wget` and `curl` do not tell R why they failed
+    retry = method %in% c("auto", "internal", "libcurl", "wininet")
   )
-  size <- if (fs::file_exists(part_path)) {
-    as.numeric(fs::file_size(part_path))
-  } else {
-    0
-  }
-  if (!identical(as.integer(status), 0L) || !isTRUE(size > 0)) {
+  if (!is.null(res$cnd)) {
     cli::cli_abort(
       message = c(
-        x = "Download of {.url {download_url}} did not complete (status {status}, {size} bytes).",
-        i = "Check the URL in a browser; the file may have moved."
+        x = "Failed to download {.url {download_url}} ({res$tries} attempt{?s}).",
+        i = "Reason: {res$reason}",
+        i = if (res$transient) {
+          "The server may be busy or down: try again later."
+        } else {
+          "Check the URL in a browser (the file may have moved) and the connection."
+        }
       ),
-      class = "isoformic_download_reference_error"
+      class = "isoformic_download_reference_error",
+      parent = res$cnd
     )
   }
   fs::file_move(part_path, full_output_path)

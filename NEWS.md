@@ -742,6 +742,17 @@ analysis and plot is now first a method on the object.
   an Ensembl `region = "all"` annotation must be the `chr_patch_hapl_scaff`
   file. Requests for the current Ensembl or MANE release still need the
   listing.
+* `download_reference()`, `download_reference_url()`,
+  `download_hprc_annotation()`, `download_fantom_cat_tables()` and
+  `fetch_frozen_data()` try a failed connection or a busy server (HTTP 5xx,
+  408, 425 and 429) again, up to four times with increasing waits. One
+  refused connection made the call fail. Downloads with `method = "wget"` or
+  `"curl"` are tried once.
+* The download functions with `method = "curl"` no longer save the error page
+  of the server as the reference file, and follow redirects.
+* `download_reference()` no longer reports that a release was not found when
+  the server could not be reached. The error has the new class
+  `isoformic_download_reference_connection_error` and names the reason.
 * `example_isoformic()` copies the bundled annotation directory to a new
   temporary directory on every call and points the object there, so the
   functions that store tables in the annotation

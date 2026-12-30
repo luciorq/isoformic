@@ -110,16 +110,26 @@ testthat::test_that("kept daemons are reused, grown and shrunk to the request", 
       workers = workers
     ))
   }
-  first <- pids(2L, 4L)
+  # Every daemon, also one that got no task: a session that stalls between
+  # sending two tasks can give both to the same daemon
+  running <- function() {
+    # A plain list of tasks before mirai 2.4.1
+    tasks <- mirai::everywhere(Sys.getpid(), .compute = "isoformic")
+    sort(unlist(lapply(tasks, function(m) m[])))
+  }
+  pids(2L, 4L)
   # Started for the tasks of the call, not for all the requested workers
   testthat::expect_identical(the_workers$n, 2L)
   testthat::expect_true(the_workers$auto)
   url <- the_workers$url
   # Reused by the next call
-  testthat::expect_true(all(pids(2L, 4L) %in% first))
+  first <- running()
+  testthat::expect_length(first, 2L)
+  testthat::expect_in(pids(2L, 4L), first)
+  testthat::expect_identical(running(), first)
   testthat::expect_identical(the_workers$url, url)
   # Grown, not restarted, when a call uses more
-  grown <- pids(6L, 4L)
+  pids(6L, 4L)
   testthat::expect_identical(the_workers$n, 4L)
   testthat::expect_identical(the_workers$url, url)
   # The launched daemons are connected when the call returns
@@ -127,7 +137,9 @@ testthat::test_that("kept daemons are reused, grown and shrunk to the request", 
     mirai::status(.compute = "isoformic")[["connections"]],
     4L
   )
-  before <- unique(c(grown, pids(8L, 4L)))
+  before <- running()
+  testthat::expect_length(before, 4L)
+  testthat::expect_in(first, before)
   # Started again when a call requests fewer than are running
   shrunk <- pids(6L, 2L)
   testthat::expect_identical(the_workers$n, 2L)

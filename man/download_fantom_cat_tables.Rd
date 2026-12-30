@@ -22,8 +22,9 @@ download_fantom_cat_tables(
 \item{output_path}{Directory where the file is saved. Defaults to
 \code{":cache:"}, the package cache (see \code{\link[=get_isoformic_cache]{get_isoformic_cache()}}).}
 
-\item{timeout_limit}{Maximum time in seconds for the download. Takes
-precedence over \code{options("timeout")}. Defaults to \code{3600}.}
+\item{timeout_limit}{Maximum time in seconds for each attempt of the
+download; a failed download is not started again after this time.
+\code{options("timeout")} is used when it is larger. Defaults to \code{3600}.}
 
 \item{method}{Method used by \code{\link[utils:download.file]{utils::download.file()}}. Defaults to
 \code{"auto"}.}

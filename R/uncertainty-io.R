@@ -250,7 +250,7 @@ read_inferential_replicates <- function(
   reps
 }
 
-#' Replicates of sample `i` of the table of [resolve_quant_dirs()]
+#' Replicates of sample `i` of the table of `resolve_quant_dirs()`
 #' @keywords internal
 #' @noRd
 read_sample_replicates <- function(dirs, i) {

@@ -62,8 +62,9 @@ or \code{"refseq"}.}
 \item{output_path}{Directory where the file is saved. Defaults to
 \code{":cache:"}, the package cache (see \code{\link[=get_isoformic_cache]{get_isoformic_cache()}}).}
 
-\item{timeout_limit}{Maximum time in seconds for the download. Takes
-precedence over \code{options("timeout")}. Defaults to \code{3600}.}
+\item{timeout_limit}{Maximum time in seconds for each attempt of the
+download; a failed download is not started again after this time.
+\code{options("timeout")} is used when it is larger. Defaults to \code{3600}.}
 
 \item{method}{Method used by \code{\link[utils:download.file]{utils::download.file()}}. Defaults to
 \code{"auto"}.}
@@ -103,7 +104,12 @@ sequences, MANE with an explicit \code{version}, FANTOM CAT), a file already
 in \code{output_path} is used without contacting the server. Otherwise, when
 the directory cannot be listed (a transient server error, or no
 connection) and exactly one file in \code{output_path} matches the request,
-that file is used with a message. A GENCODE genome must be of the
+that file is used with a message. A connection that fails, and an answer
+of a busy server (HTTP 5xx, 408, 425 and 429), are tried again up to four
+times, after 1, 2, 4 and 8 seconds; downloads with \code{method = "wget"} or
+\code{"curl"} are not, because these programs do not tell R why they failed. A
+server that does not answer is given up after one minute, or after the
+first attempt when that takes longer. A GENCODE genome must be of the
 release's assembly, and an Ensembl \code{region = "all"} annotation must be
 the \code{chr_patch_hapl_scaff} file; requests for the current Ensembl or
 MANE release always need the listing. Any other
@@ -120,6 +126,10 @@ matching file in \code{output_path}.
 \item \code{isoformic_download_reference_release_not_found_error}: the release
 (or species, assembly) directory does not exist; for GENCODE the
 message lists the latest available releases.
+\item \code{isoformic_download_reference_connection_error} (also of class
+\code{isoformic_download_reference_error}): the server did not answer, or
+refused to list the directory, in every attempt. Nothing is known about
+the release, so try again later.
 \item \code{isoformic_download_reference_file_not_found_error}: the release exists
 but has no file of the requested type; the message lists the candidate
 files found.
