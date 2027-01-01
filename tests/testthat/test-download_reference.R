@@ -925,7 +925,7 @@ testthat::test_that("directories of reference mirrors are used without a server"
     "https://host.invalid/annotation.gff3.gz",
     output_path = out
   ))
-  testthat::expect_match(res, as.character(shared), fixed = TRUE)
+  testthat::expect_identical(fs::path_dir(res), as.character(fs::path(shared)))
   testthat::expect_length(c(calls$listed, calls$files), 0L)
   # A name that is only in the listing of the server
   res <- suppressMessages(download_reference(
@@ -934,7 +934,7 @@ testthat::test_that("directories of reference mirrors are used without a server"
     species = "danio_rerio",
     output_path = out
   ))
-  testthat::expect_match(res, as.character(shared), fixed = TRUE)
+  testthat::expect_identical(fs::path_dir(res), as.character(fs::path(shared)))
   testthat::expect_length(fs::dir_ls(out), 0L)
 
   # The own directory comes first
