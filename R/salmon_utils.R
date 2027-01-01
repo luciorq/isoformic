@@ -128,7 +128,7 @@ salmon_index <- function(
   if (!is.null(decoy_fasta)) {
     decoy_dir <- tempfile("salmon_decoys_")
     dir.create(decoy_dir)
-    on.exit(unlink(decoy_dir, recursive = TRUE), add = TRUE)
+    on.exit(delete_path(decoy_dir, recursive = TRUE), add = TRUE)
     decoy_files <- write_salmon_gentrome(fasta_path, decoy_fasta, decoy_dir)
     fasta_path <- decoy_files$gentrome
     decoy_args <- c("--decoys", decoy_files$decoys)
@@ -302,6 +302,7 @@ check_fasta_file <- function(path, arg = rlang::caller_arg(path)) {
       class = "isoformic_file_not_found"
     )
   }
+  assert_complete_file(path)
   invisible(TRUE)
 }
 
@@ -317,11 +318,6 @@ for_each_line_chunk <- function(path, fun, chunk_size = 1000000L) {
     fun(lines)
   }
   invisible(NULL)
-}
-
-is_gzip_file <- function(path) {
-  magic <- readBin(path, what = "raw", n = 2L)
-  length(magic) == 2L && identical(magic, as.raw(c(0x1f, 0x8b)))
 }
 
 #' Run Salmon Quantification

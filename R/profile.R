@@ -487,6 +487,10 @@ prepare_profile_data <- function(
   rlang::check_required(var)
   tx_mat <- expression_to_matrix(txi_transcript, "transcript_id")
   tx_to_gene <- tibble::as_tibble(tx_to_gene)
+  # c() of text and a factor gives the codes of the factor
+  tx_to_gene[] <- lapply(tx_to_gene, function(col) {
+    if (is.factor(col)) as.character(col) else col
+  })
   required <- c(
     "transcript_id",
     "gene_id",
@@ -527,7 +531,10 @@ prepare_profile_data <- function(
       drop = FALSE
     ]
   }
-  col_data <- standardize_col_data(sample_metadata)
+  col_data <- standardize_col_data(
+    sample_metadata,
+    sample_ids = colnames(tx_mat)
+  )
   if (!var %in% colnames(col_data)) {
     cli::cli_abort(
       message = c(

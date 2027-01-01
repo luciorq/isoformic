@@ -94,10 +94,13 @@ organism, point `gff`, `fasta` and `pc_fasta` to that organism's files
 
 The registry in `R/frozen-data.R` (`frozen_registry()`) pins, for every
 dataset, the source URLs, a version label, the output file name and the MD5
-of the frozen Parquet file. `fetch_frozen_data()` downloads the file from
-the GitHub release tagged `frozen-data` of this repository and verifies the
-MD5; when the release asset is missing it rebuilds the file from the sources
-with the `build_frozen_*()` function of the dataset.
+of the frozen Parquet file. `fetch_frozen_data()` takes the file from the
+package (`inst/extdata/frozen/`, only `nmd_exons`: the others are too large
+for CRAN) or downloads it from the GitHub release tagged `frozen-data` of this
+repository, and verifies the MD5. When the release does not have the file it
+rebuilds it from the sources with the `build_frozen_*()` function of the
+dataset, on the computer of the user: gigabytes from the servers of others. The
+weekly `full-check` fails when a file is missing there.
 
 | Dataset | Source version | Update when |
 |---|---|---|
@@ -130,10 +133,14 @@ reduce to tissue medians), writes the Parquet files into
    and a few rows of the output (`read_frozen_data(<name>)`).
 3. Copy the printed MD5 into the `md5` field of the dataset in
    `frozen_registry()`.
+   Copy a new `nmd_exons` file to `inst/extdata/frozen/` too; a test compares
+   its MD5 with the registry.
 4. Upload the Parquet file as an asset of the `frozen-data` GitHub release
-   (create the release once; `--clobber` replaces an existing asset):
+   (create the release once; the first command uploads every file that is not
+   there, `--clobber` replaces an existing asset):
 
    ```sh
+   just publish-frozen-data            # with --check: only list them
    gh release create frozen-data --title "Frozen evidence datasets" --notes "See data-raw/README.md"
    gh release upload frozen-data ~/.cache/R/isoformic/frozen/<file>.parquet --clobber
    ```

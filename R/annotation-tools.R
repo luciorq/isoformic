@@ -28,11 +28,15 @@
 #'   values are GFF3/GTF files or annotation directories.
 #' @param output_path Directory under which the merged annotation directory
 #'   is created. `NULL` uses [get_isoformic_cache()].
-#' @param annot_name Name of the merged annotation directory.
+#' @param annot_name Name of the merged annotation directory. A directory that
+#'   exists is reused when it was made from the same annotations, with the same
+#'   labels and `id_suffix`; otherwise it is an error unless
+#'   `overwrite = TRUE`.
 #' @param id_suffix Logical. Append `_<haplotype>` to gene, transcript and
 #'   exon identifiers (default `TRUE`). Set to `FALSE` when the identifiers
 #'   are already unique across haplotypes.
-#' @param overwrite Logical. Replace an existing merged directory.
+#' @param overwrite Logical. Replace an existing merged directory, with the
+#'   transcript sequences, splice sites and ORFs stored in it.
 #'
 #' @returns The path to the merged annotation directory.
 #'
@@ -75,10 +79,19 @@ merge_annotations <- function(
     output_path <- get_isoformic_cache()
   }
   merged_dir <- as.character(fs::path_abs(fs::path(output_path, annot_name)))
-  if (isFALSE(overwrite) && is_annotation_dir(merged_dir)) {
+  is_cached <- function() {
+    if (!isFALSE(overwrite) || is.null(annotation_identity(merged_dir))) {
+      return(FALSE)
+    }
+    if (!is_merge_of(merged_dir, annot_paths, id_suffix)) {
+      abort_annotation_source(merged_dir, call = rlang::caller_env())
+    }
     cli::cli_inform(c(
       i = "Using cached annotation directory {.path {merged_dir}}."
     ))
+    TRUE
+  }
+  if (is_cached()) {
     return(merged_dir)
   }
   dirs <- vapply(
@@ -88,15 +101,31 @@ merge_annotations <- function(
       if (is_annotation_dir(path)) {
         return(as.character(fs::path_abs(path)))
       }
-      prepare_isoformic_annotation(
-        path,
-        output_path = output_path,
-        haplotype = hap
-      )
+      # Without the label, which the merged tables get below: the directory is
+      # that of the file, also for the other uses of it
+      prepare_isoformic_annotation(path, output_path = output_path)
     },
     character(1L)
   )
-  fs::dir_create(merged_dir)
+  building <- unfinished_path(merged_dir)
+  on.exit(if (fs::dir_exists(building)) fs::dir_delete(building), add = TRUE)
+  fs::dir_create(building)
+  write_merged_tables(building, dirs, id_suffix, annot_name)
+  # Another session can have written a merge with this name in the meantime
+  while (!is_cached()) {
+    if (place_annotation_tables(building, merged_dir)) {
+      break
+    }
+  }
+  merged_dir
+}
+
+#' Write the tables of a merge of annotation directories to `dir`
+#'
+#' `dirs` are the annotation directories, named by their haplotype.
+#' @keywords internal
+#' @noRd
+write_merged_tables <- function(dir, dirs, id_suffix, annot_name) {
   suffixes <- if (isTRUE(id_suffix)) paste0("_", names(dirs)) else NULL
   # Each table is copied by DuckDB from the Parquet files of the haplotypes,
   # so that no table (the sequences of a whole release take gigabytes) is
@@ -113,7 +142,7 @@ merge_annotations <- function(
     if (!any(present)) {
       empty <- empty_annotation_table(type)
       empty$haplotype <- character()
-      write_parquet(empty, annot_file_path(merged_dir, type))
+      write_parquet(empty, annot_file_path(dir, type))
       next
     }
     merge_annotation_table(
@@ -122,25 +151,77 @@ merge_annotations <- function(
       haplotypes = names(dirs)[present],
       suffixes = suffixes[present],
       type = type,
-      output_file = as.character(annot_file_path(merged_dir, type))
+      output_file = as.character(annot_file_path(dir, type))
     )
   }
   part_metadata <- lapply(names(dirs), function(hap) {
     meta <- kv_to_list(read_annotation_table(dirs[[hap]], "metadata"))
+    meta$annot_path <- dirs[[hap]]
     stats::setNames(as.list(unlist(meta)), paste0(hap, ".", names(meta)))
   })
   metadata <- c(
     list(
       annot_name = annot_name,
-      haplotypes = paste(names(annot_paths), collapse = ";"),
+      haplotypes = paste(names(dirs), collapse = ";"),
       id_suffix = as.character(isTRUE(id_suffix)),
       created_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
       isoformic_version = as.character(utils::packageVersion("isoformic"))
     ),
     unlist(part_metadata, recursive = FALSE)
   )
-  write_parquet(list_to_kv(metadata), annot_file_path(merged_dir, "metadata"))
-  merged_dir
+  write_parquet(list_to_kv(metadata), annot_file_path(dir, "metadata"))
+  invisible(dir)
+}
+
+#' Was a merged directory made from these annotations?
+#'
+#' The labels, `id_suffix` and the source of every haplotype must be the
+#' recorded ones. A file or a directory that is not there is the recorded one
+#' when it has the recorded path.
+#' @keywords internal
+#' @noRd
+is_merge_of <- function(merged_dir, annot_paths, id_suffix) {
+  meta <- kv_to_list(read_annotation_table(merged_dir, "metadata"))
+  labels <- names(annot_paths)
+  if (
+    !identical(meta[["haplotypes"]], paste(labels, collapse = ";")) ||
+      !identical(meta[["id_suffix"]], as.character(isTRUE(id_suffix)))
+  ) {
+    return(FALSE)
+  }
+  same <- vapply(
+    labels,
+    function(hap) {
+      prefix <- paste0(hap, ".")
+      part <- meta[startsWith(names(meta), prefix)]
+      names(part) <- substring(names(part), nchar(prefix) + 1L)
+      # The merged tables have the labels of the merge, not that of the part
+      part[["haplotype"]] <- NULL
+      path <- as.character(fs::path_abs(annot_paths[[hap]]))
+      if (is_annotation_dir(path)) {
+        own <- annotation_identity(path)
+        if (is.null(own)) {
+          # Without metadata there is nothing else to know it by
+          return(identical(part[["annot_path"]], path))
+        }
+        # Earlier versions did not record the hash
+        hashed <- !is.null(own[["source_hash"]]) &&
+          !is.null(part[["source_hash"]])
+        keys <- if (hashed) "source_hash" else c("source_path", "created_at")
+        return(identical(own[keys], part[keys]))
+      }
+      if (!file.exists(path) || dir.exists(path)) {
+        if (is.null(part[["annot_path"]])) {
+          # Nor the directory, only its name
+          part$annot_path <- file.path(dirname(path), part[["annot_name"]])
+        }
+        return(path %in% c(part[["source_path"]], part[["annot_path"]]))
+      }
+      !isFALSE(is_annotation_of(part, path))
+    },
+    logical(1L)
+  )
+  all(same)
 }
 
 #' Copy one table of several haplotype annotations into one Parquet file
@@ -173,7 +254,7 @@ merge_annotation_table <- function(
   selects <- vapply(
     seq_along(files),
     function(i) {
-      file <- DBI::dbQuoteString(con, files[[i]])
+      file <- as.character(duckdb_file(files[[i]]))
       columns <- colnames(DBI::dbGetQuery(
         con,
         paste0("SELECT * FROM read_parquet(", file, ") LIMIT 0")

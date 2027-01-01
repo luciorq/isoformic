@@ -143,6 +143,26 @@ testthat::test_that("dominant_isoform reports whether the dominant isoform is ca
   testthat::expect_false(dominant_isoform(iso)$dominant_is_canonical)
 })
 
+testthat::test_that("a gene without expression has no dominant isoform", {
+  iso <- mini_experiment()
+  none <- tx_assay(iso, "abundance")
+  none[, c("s3", "s4")] <- 0
+  tx_assay(iso, "abundance") <- none
+  res <- dominant_isoform(iso, group = "condition")
+  silent <- res$condition == "b"
+  dominant <- c(
+    "dominant_transcript_id",
+    "dominant_transcript_name",
+    "dominant_transcript_type",
+    "dominant_fraction"
+  )
+  testthat::expect_true(all(is.na(res[silent, dominant])))
+  testthat::expect_false(anyNA(res[!silent, dominant]))
+  testthat::expect_false(any(res$dominant_switch))
+  tx_assay(iso, "abundance") <- none * 0
+  testthat::expect_true(all(is.na(tx_diversity(iso)[dominant])))
+})
+
 testthat::test_that("haplotype_summary compares haplotypes of the same gene", {
   gff <- testthat::test_path("testdata", "mini_liftoff.gff3")
   merged <- suppressMessages(merge_annotations(
@@ -191,6 +211,21 @@ testthat::test_that("haplotype_summary compares haplotypes of the same gene", {
     by_group$condition == "y" & by_group$gene_key == "ENSG00000235146.2",
   ]
   testthat::expect_equal(y$haplotype_fraction, c(1, 0))
+  # No dominant isoform where the haplotype is not expressed
+  testthat::expect_identical(is.na(y$dominant_transcript_id), c(FALSE, TRUE))
+  # Each haplotype has its own panel
+  panels <- ggplot2::ggplot_build(plot_genomic_context(iso, "AC114498.1"))
+  testthat::expect_setequal(
+    as.character(panels$layout$layout$gene_name),
+    c("AC114498.1 (mat)", "AC114498.1 (pat)")
+  )
+  # By name, and by the identifier that one haplotype has in the object
+  for (gene in c("AC114498.1", "CHM13_G0000001_mat", "ENSG00000235146.2")) {
+    testthat::expect_identical(
+      haplotype_summary(iso, gene_name = gene),
+      cat_gene
+    )
+  }
   testthat::expect_error(
     haplotype_summary(mini_experiment()),
     class = "isoformic_not_haplotype_resolved"

@@ -74,14 +74,15 @@ head(tx2gene)
 
 ## Differential expression tables
 
-`join_DEG_DET()` builds the long table that `plot_log2fc()` consumes from gene-level and transcript-level results, and `is_deg_sig()` flags significance with the same cutoffs the object uses.
+`join_DEG_DET()` builds the long table that `plot_log2fc()` consumes from gene-level and transcript-level results, and flags significance (`is_de`), here with the default rule of the object, which tests the adjusted p-values (`use_fdr = TRUE`); `is_deg_sig()` flags the transcripts that are in a list, for example those of the significant genes.
 
 ```{r}
 de_long <- join_DEG_DET(
   deg_table = left_join(deg, distinct(tx2gene, gene_id, gene_name), by = "gene_id"),
   det_table = left_join(det, tx2gene, by = "transcript_id"),
   logfc_cut = 1,
-  pval_cut = 0.05
+  pval_cut = 0.05,
+  use_fdr = TRUE
 )
 head(de_long)
 plot_log2fc(de_long, feature = "RBPJ")

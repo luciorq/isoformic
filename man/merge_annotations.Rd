@@ -19,13 +19,17 @@ values are GFF3/GTF files or annotation directories.}
 \item{output_path}{Directory under which the merged annotation directory
 is created. \code{NULL} uses \code{\link[=get_isoformic_cache]{get_isoformic_cache()}}.}
 
-\item{annot_name}{Name of the merged annotation directory.}
+\item{annot_name}{Name of the merged annotation directory. A directory that
+exists is reused when it was made from the same annotations, with the same
+labels and \code{id_suffix}; otherwise it is an error unless
+\code{overwrite = TRUE}.}
 
 \item{id_suffix}{Logical. Append \verb{_<haplotype>} to gene, transcript and
 exon identifiers (default \code{TRUE}). Set to \code{FALSE} when the identifiers
 are already unique across haplotypes.}
 
-\item{overwrite}{Logical. Replace an existing merged directory.}
+\item{overwrite}{Logical. Replace an existing merged directory, with the
+transcript sequences, splice sites and ORFs stored in it.}
 }
 \value{
 The path to the merged annotation directory.

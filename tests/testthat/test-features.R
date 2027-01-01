@@ -212,6 +212,24 @@ testthat::test_that("add_annotation_columns attaches evidence and overrides prod
     "ref_gtex_dominant"
   )
   testthat::expect_equal(gene_data(iso)$ref_gtex_dominant, c("tA1", NA))
+  # The identifiers of the annotation stay as they are
+  ids <- iso@annot_data_transcripts[, c("transcript_id", "gene_id")]
+  testthat::expect_message(
+    add_annotation_columns(
+      iso,
+      data.frame(
+        id = "tA2",
+        transcript_id = "other",
+        gene_id = "other",
+        score = 1
+      ),
+      by = "id"
+    ),
+    "Added 1 column "
+  )
+  tx <- iso@annot_data_transcripts
+  testthat::expect_identical(tx[, c("transcript_id", "gene_id")], ids)
+  testthat::expect_identical(tx$transcript_id[!is.na(tx$score)], "tA2")
   testthat::expect_error(
     add_annotation_columns(iso, data.frame(x = 1), by = "nope"),
     class = "isoformic_invalid_evidence"

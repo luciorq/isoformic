@@ -51,7 +51,9 @@ published with the package, \code{NA} when there is none.}
 \item{name}{Dataset name, one of \code{names(frozen_datasets())}.}
 
 \item{output_path}{Directory holding the frozen files; \code{":cache:"}
-(default) uses \code{get_isoformic_cache("frozen")}.}
+(default) uses \code{get_isoformic_cache("frozen")}. With the default, a file
+that comes with the package or is in a directory of \code{mirrors} is used where
+it is; into another directory it is copied.}
 
 \item{build}{\code{"auto"} (download, else build from sources), \code{"never"} or
 \code{"always"}.}
@@ -62,8 +64,8 @@ and the next mirror is tried; for a cached or rebuilt file a mismatch
 is a warning, since a file rebuilt from a newer source is still
 usable.}
 
-\item{mirrors}{Character vector of base URLs tried in order for the
-frozen file; default \code{\link[=frozen_mirrors]{frozen_mirrors()}}.}
+\item{mirrors}{Character vector of base URLs and directories tried in order
+for the frozen file; default \code{\link[=frozen_mirrors]{frozen_mirrors()}}.}
 
 \item{...}{Reserved for future use; must be empty.}
 
@@ -99,12 +101,14 @@ and poly(A) signals.
 
 \code{frozen_datasets()} lists them with version, source URLs and the MD5 of
 the frozen file. \code{fetch_frozen_data()} returns the local path of a
-dataset, downloading the frozen file from the first mirror that has it
-(\code{frozen_mirrors()}: any URL in \code{options(isoformic.frozen_mirrors = )},
-the package's GitHub release, then the Zenodo snapshot of the processed
-files) or, when that is not possible (\code{build = "auto"}) or asked for
-(\code{build = "always"}), rebuilding it from the source files with the
-matching \verb{build_frozen_*()} function. \code{read_frozen_data()} fetches and
+dataset. \code{nmd_exons} comes with the package and needs no connection. The
+others are downloaded from the first mirror that has the frozen file
+(\code{frozen_mirrors()}: the URLs and directories in
+\code{options(isoformic.frozen_mirrors = )}, the package's GitHub release, then
+the Zenodo snapshot of the processed files) or, when that is not possible
+(\code{build = "auto"}) or asked for (\code{build = "always"}), rebuilt from the
+source files, which can be several gigabytes on the servers of others, with
+the matching \verb{build_frozen_*()} function. \code{read_frozen_data()} fetches and
 reads it. \code{bundle_frozen_data()} assembles the snapshot that is deposited
 on Zenodo: every frozen file, the coding potential model, an \code{MD5SUMS}
 file and a README stating versions and sources.

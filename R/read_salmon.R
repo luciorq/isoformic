@@ -63,6 +63,7 @@ read_salmon <- function(
         p <- fs::path(p, "quant.sf")
       }
       assert_file_exists(p, arg = "paths")
+      assert_complete_file(p)
       as.character(fs::path_abs(p))
     },
     character(1L)
@@ -85,7 +86,6 @@ read_salmon <- function(
 
   con <- duckdb_connect()
   duckdb::duckdb_register(con, "file_map", file_map)
-  files_sql <- DBI::dbQuoteString(con, unname(quant_files))
   DBI::dbExecute(
     con,
     glue::glue_sql(
@@ -93,13 +93,15 @@ read_salmon <- function(
        SELECT m.sample_id, q.Name AS transcript_id,
               q.TPM, q.NumReads, q.EffectiveLength
        FROM read_csv(
-         [{files_sql*}], delim = '\t', header = true, filename = true,
+         {duckdb_text_file(quant_files)}, delim = '\t', header = true, filename = true,
          columns = {{'Name': 'VARCHAR', 'Length': 'INTEGER',
                      'EffectiveLength': 'DOUBLE', 'TPM': 'DOUBLE',
                      'NumReads': 'DOUBLE'}}
        ) q
-       JOIN file_map m ON q.filename = m.filename",
-      files_sql = files_sql,
+       -- On Windows, DuckDB gives the name of a file that it found by a pattern
+       -- (see `duckdb_file()`) with backslashes
+       JOIN file_map m
+         ON replace(q.filename, chr(92), '/') = replace(m.filename, chr(92), '/')",
       .con = con
     )
   )

@@ -379,6 +379,109 @@ skip_if_not_full <- function() {
   )
 }
 
+# The directories of the user, which `setup.R` hides from the tests. A test with
+# the full data reads from them, so that it does not download again what is there
+user_dirs <- list(
+  cache = as.character(get_isoformic_cache()),
+  condathis = if (
+    startsWith(get_sys_arch(), "Darwin") &&
+      !any(nzchar(Sys.getenv(c("XDG_DATA_HOME", "R_USER_DATA_DIR"))))
+  ) {
+    # As `get_condathis_path()` of condathis, because micromamba cannot work
+    # below a directory with a space in its name
+    as.character(fs::path_home(".local", "share", "R", "condathis"))
+  } else {
+    tools::R_user_dir("condathis", which = "data")
+  }
+)
+
+# A server that is down says nothing about the package
+skip_if_unreachable <- function(expr) {
+  skip <- function(cnd) {
+    testthat::skip(paste("No answer of a server:", conditionMessage(cnd)))
+  }
+  rlang::try_fetch(
+    expr,
+    isoformic_download_reference_connection_error = skip,
+    isoformic_download_reference_no_internet_error = skip
+  )
+}
+
+# Is there a file at a URL? Asks for its headers; `NA` without an answer
+url_exists <- function(url) {
+  res <- suppressMessages(send_request(
+    function(url) {
+      status <- attr(curlGetHeaders(url, timeout = 30), "status", exact = TRUE)
+      if (status >= 400L) {
+        stop("HTTP status was '", status, " '", call. = FALSE)
+      }
+    },
+    url = url,
+    max_seconds = 120
+  ))
+  if (is.null(res$cnd)) {
+    return(TRUE)
+  }
+  if (res$status %in% c(404L, 410L)) FALSE else NA
+}
+
+# Requests that determine the name of the file, and that name
+known_requests <- function() {
+  ens <- function(...) list(reference = "ensembl", version = 116, ...)
+  ncbi <- function(accession, ...) {
+    list(reference = "ncbi", accession = accession, ...)
+  }
+  list(
+    "gencode.v50.chr_patch_hapl_scaff.annotation.gff3.gz" = list(),
+    "gencode.v50.annotation.gtf.gz" = list(file_type = "gtf", region = "chr"),
+    "gencode.v50.transcripts.fa.gz" = list(file_type = "fasta"),
+    "gencode.v50.polyAs.gff3.gz" = list(version = "v50", file_type = "polya"),
+    "GRCh38.p14.genome.fa.gz" = list(file_type = "genome_fasta"),
+    "GRCh38.primary_assembly.genome.fa.gz" = list(
+      file_type = "genome_fasta",
+      region = "primary"
+    ),
+    "gencode.vM39.chr_patch_hapl_scaff.annotation.gff3.gz" = list(
+      version = "39",
+      organism = "mouse"
+    ),
+    "GRCm39.genome.fa.gz" = list(
+      organism = "mouse",
+      file_type = "genome_fasta"
+    ),
+    "Homo_sapiens.GRCh38.116.chr_patch_hapl_scaff.gff3.gz" = ens(),
+    "Homo_sapiens.GRCh38.116.gff3.gz" = ens(region = "primary"),
+    "Homo_sapiens.GRCh38.116.chr.gtf.gz" = ens(
+      file_type = "gtf",
+      region = "chr"
+    ),
+    "Homo_sapiens.GRCh38.116.cdna.all.fa.gz" = ens(file_type = "fasta"),
+    "Homo_sapiens.GRCh38.116.ncrna.fa.gz" = ens(file_type = "ncrna_fasta"),
+    "Homo_sapiens.GRCh38.116.dna.toplevel.fa.gz" = ens(
+      file_type = "genome_fasta"
+    ),
+    # The mouse assembly has no patches: this is the file of all regions
+    "Mus_musculus.GRCm39.116.gff3.gz" = ens(organism = "mouse"),
+    "GCF_009914755.1_T2T-CHM13v2.0_genomic.gff.gz" = list(reference = "t2t"),
+    "GCF_000001405.40_GRCh38.p14_rna.fna.gz" = ncbi(
+      "GCF_000001405.40",
+      file_type = "fasta"
+    ),
+    "GCF_000001635.27_GRCm39_genomic.fna.gz" = ncbi(
+      "gcf_000001635.27",
+      file_type = "genome_fasta"
+    ),
+    "MANE.GRCh38.v1.5.ensembl_genomic.gff.gz" = list(
+      reference = "mane",
+      version = "v1.5"
+    ),
+    "FANTOM_CAT.lv3_robust.gtf.gz" = list(
+      reference = "fantom",
+      file_type = "gtf"
+    )
+  )
+}
+
 # A stand-in for fgsea that records what it is given
 record_fgsea <- function(envir = parent.frame()) {
   calls <- new.env(parent = emptyenv())

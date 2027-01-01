@@ -43,8 +43,10 @@ Parquet files and \code{read_isoformic()} restores it. The layout is:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{<path>/
   experiment.parquet        key/value: experiment_name, annot_path,
-                            isoformic_version, written_at
+                            isoformic_version, written_at, and the order
+                            of the assays and enrichment results
   col_data.parquet          sample metadata
+  col_data_levels.parquet   levels of the factor columns of col_data
   metadata.parquet          key/value: scalar entries of `metadata`
   tx_type_palette.parquet   transcript_type, color
   assays/<name>.parquet     transcript_id + one column per sample
@@ -104,7 +106,10 @@ an \verb{annotation/} directory inside \code{path} whenever there is one.
 The new directory is built next to \code{path} and moved in place at the end,
 so a failed write leaves an existing experiment as it was. With
 \code{overwrite = TRUE}, a non-empty \code{path} is replaced only when it holds an
-\code{experiment.parquet} file.
+\code{experiment.parquet} file. When \code{path} is a symbolic link, the directory
+behind it is replaced and the link stays. A mount point, such as the volume
+of a container, cannot be replaced itself: the old files in it are deleted
+when all the new ones are there, so it needs room for both.
 }
 \examples{
 iso <- example_isoformic()

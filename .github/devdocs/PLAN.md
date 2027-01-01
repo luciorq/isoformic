@@ -275,18 +275,13 @@ Acceptance: identical consensus to the shell run.
         objects) the draw scale of zero-count cells is estimated (median
         relative error of `productive_fraction_sd` 0.5%, 99th percentile 9%
         on chr1); a `length` assay in the bundled data would make it exact.
-      - `productive_fraction(as_matrix = TRUE)` ignores `gene_name`, and
-        `test_productive_fraction()` applies `gene_name` and
+      - `test_productive_fraction()` applies `gene_name` and
         `min_gene_count` at the end; the Gibbs mean against EM bias could be
         its own column.
       - `read_inferential_replicates()` peaks at 2.2x the draws (1.4x kept);
         lower needs per-draw sums, which are not `identical()`.
-      - `merge_annotations(overwrite = TRUE)` leaves stale files of an
-        earlier merge (sequences, splice sites, ORFs); the exons `COPY`
-        (1.8 GB with 4 threads) is now its peak.
-      - The uncertainty evidence prevalence scripts use `delta_z`; rebuild
-        their outputs after the `productive_fraction_sd` change (677 instead
-        of 679 genes at `abs(delta_z) >= 1.96` on chr1).
+      - The exons `COPY` (1.8 GB with 4 threads) is now the peak of
+        `merge_annotations()`.
 
 ## Log
 

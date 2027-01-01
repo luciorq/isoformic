@@ -241,7 +241,7 @@ read_sequence_tails <- function(annot_dir, transcript_id = NULL, width) {
   if (is.null(transcript_id)) {
     sql <- glue::glue_sql(
       "SELECT transcript_id, right(sequence, {width}) AS tail
-       FROM read_parquet({path}, file_row_number = true)
+       FROM read_parquet({duckdb_file(path)}, file_row_number = true)
        ORDER BY file_row_number",
       .con = con
     )
@@ -253,7 +253,7 @@ read_sequence_tails <- function(annot_dir, transcript_id = NULL, width) {
     )
     sql <- glue::glue_sql(
       "SELECT s.transcript_id, right(s.sequence, {width}) AS tail
-       FROM read_parquet({path}, file_row_number = true) s
+       FROM read_parquet({duckdb_file(path)}, file_row_number = true) s
        SEMI JOIN wanted_ids w ON s.transcript_id = w.transcript_id
        ORDER BY s.file_row_number",
       .con = con
@@ -278,15 +278,15 @@ annotation_dir_of <- function(x) {
   as.character(annot_dir)
 }
 
-#' Open a FASTA file (plain or gzip) for binary streaming
+#' Open a FASTA file (plain or compressed) for binary streaming
 #' @keywords internal
 #' @noRd
 open_fasta <- function(path) {
   path <- as.character(fs::path_abs(path))
-  if (grepl("\\.(gz|bgz)$", path, ignore.case = TRUE)) {
-    gzfile(path, open = "rb")
-  } else {
+  if (identical(file_compression(path), "none")) {
     file(path, open = "rb")
+  } else {
+    gzfile(path, open = "rb")
   }
 }
 
@@ -299,6 +299,7 @@ open_fasta <- function(path) {
 #' @keywords internal
 #' @noRd
 stream_fasta <- function(path, keep, on_record, chunk_bytes = 64e6) {
+  assert_complete_file(path)
   con <- open_fasta(path)
   withr::defer(close(con))
   current <- NULL

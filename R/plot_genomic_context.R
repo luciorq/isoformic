@@ -150,7 +150,10 @@ S7::method(plot_genomic_context, S7::class_data.frame) <- function(
   exons <- standardize_exon_table(self)
   if (!is.null(gene_name) && "gene_name" %in% colnames(exons)) {
     exons <- exons[
-      exons$gene_name %in% gene_name | exons$gene_id %in% gene_name,
+      exons$gene_name %in%
+        gene_name |
+        exons$gene_id %in% gene_name |
+        gene_panel_name(exons) %in% gene_name,
     ]
   }
   plot_exon_table(
@@ -208,13 +211,6 @@ standardize_exon_table <- function(exons) {
     exons$transcript_type <- "unknown"
   }
   exons$transcript_type <- unknown_type(exons$transcript_type)
-  if ("haplotype" %in% colnames(exons) && !all(is.na(exons$haplotype))) {
-    exons$gene_name <- ifelse(
-      is.na(exons$haplotype),
-      exons$gene_name,
-      paste0(exons$gene_name, " (", exons$haplotype, ")")
-    )
-  }
   if (!"gene_name" %in% colnames(exons)) {
     exons$gene_name <- if ("gene_id" %in% colnames(exons)) {
       exons$gene_id
@@ -232,6 +228,32 @@ standardize_exon_table <- function(exons) {
     exons$strand <- "+"
   }
   exons
+}
+
+#' Name of the panel of each exon
+#'
+#' One panel per haplotype of a gene: their coordinates are of two assemblies.
+#' @returns The gene name, as in `"FLT1 (mat)"` for an exon with a haplotype. A
+#'   factor stays one: its levels are the order of the panels.
+#' @keywords internal
+#' @noRd
+gene_panel_name <- function(exons) {
+  gene <- exons$gene_name
+  labelled <- !is.na(exons[["haplotype"]])
+  if (!any(labelled)) {
+    return(gene)
+  }
+  name <- as.character(gene)
+  name[labelled] <- paste0(
+    name[labelled],
+    " (",
+    exons$haplotype[labelled],
+    ")"
+  )
+  if (is.factor(gene)) {
+    name <- factor(name, levels = unique(name[order(gene, exons$haplotype)]))
+  }
+  name
 }
 
 #' Draw transcript structures from a standardised exon table
@@ -254,6 +276,8 @@ plot_exon_table <- function(
       class = "isoformic_empty_plot_data"
     )
   }
+  # Here and not in the table, so that genes are found by their own name
+  exons$gene_name <- gene_panel_name(exons)
   exons <- dplyr::arrange(
     exons,
     .data$gene_name,
@@ -425,7 +449,7 @@ plot_exon_table <- function(
         ncol = ncol
       )
   } else {
-    p <- p + ggplot2::labs(title = unique(tx$gene_name))
+    p <- p + ggplot2::labs(title = as.character(unique(tx$gene_name)))
   }
   p
 }

@@ -200,7 +200,7 @@ subset_annotation <- function(annot_dir, gene_ids, panel_gene_ids, out) {
     fs::path(out, "annot_data_exons.parquet")
   )
   meta <- read_parquet(fs::path(annot_dir, "annot_metadata.parquet"))
-  meta <- meta[!meta$key %in% c("source_path", "created_at"), ]
+  meta <- meta[!meta$key %in% c("source_path", "source_time", "created_at"), ]
   meta$value[meta$key == "annot_name"] <- paste0(
     meta$value[meta$key == "annot_name"],
     "_case_study_subset"

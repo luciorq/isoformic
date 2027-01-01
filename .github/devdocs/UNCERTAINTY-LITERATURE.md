@@ -1061,7 +1061,9 @@ large null changes are uncertain); `terminus_comparison` and
 sibling (1,003 correlation, 2,867 Terminus, 1,061 TreeTerminus); every
 other value of these tables, `null_calls` and `replication_rv` came out
 identical. `isar_comparison` lost its `high_confidence` column (the rest is
-unchanged; IsoformSwitchAnalyzeR was not rerun). The new read-split cache
+unchanged; rebuilt from the quantifications on 2026-12-31 with the locked
+dependencies of that day, IsoformSwitchAnalyzeR included: the same file, byte
+by byte). The new read-split cache
 replaces the old one in the GENCODE 50 work directory; the old one is kept
 as `read_split_contrasts.pre_unstable.rds`. `isoformic-uncertainty-evidence.qmd`
 calls the class "former default" or "of the evaluated snapshot", replaces

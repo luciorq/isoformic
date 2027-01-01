@@ -236,6 +236,17 @@ testthat::test_that("the equivalence class readers match a line-by-line parser",
     equivalence_support(bad),
     class = "isoformic_invalid_equivalence_classes"
   )
+  # And so are class lines that are missing
+  fewer <- write_eq("fewer", c("2\t0\t1\t10", "1\t2\t5", "3\t4\t2\t0\t7"))
+  file <- eq_classes_file(fewer)
+  writeLines(utils::head(readLines(file), -1L), file)
+  for (read in list(read_eq_class_members, equivalence_support)) {
+    testthat::expect_error(
+      read(fewer),
+      "expected 3 class lines",
+      class = "isoformic_invalid_equivalence_classes"
+    )
+  }
   not_numeric <- write_eq("not_numeric", c("2\t0\t1\tx"))
   testthat::expect_error(
     equivalence_support(not_numeric),
@@ -1714,6 +1725,10 @@ testthat::test_that("identifiability is reported and does not change the directi
     class = "isoformic_identifiability_needs_paths"
   )
   testthat::expect_error(
+    add_uncertainty(plain, n_draws = 2L),
+    class = "isoformic_n_draws_needs_paths"
+  )
+  testthat::expect_error(
     add_uncertainty(plain, identifiability = data.frame(transcript_id = "tA1")),
     class = "isoformic_invalid_identifiability"
   )
@@ -1764,4 +1779,77 @@ testthat::test_that("the fold-change of de_confidence is a difference of mean lo
   testthat::expect_equal(w$lfc, expected, tolerance = 1e-12)
   testthat::expect_gt(w$lfc, 1.3)
   testthat::expect_lt(log2(35) - log2(mean(c(0, 0, 100)) + 5), 0)
+})
+
+testthat::test_that("tables recomputed for some samples do not describe the others", {
+  x <- uncertainty_experiment(inferential = TRUE)
+  keep <- names(x$fixture$dirs)[1:3]
+  sub <- suppressMessages(x$iso[, keep])
+  testthat::expect_message(
+    stored <- add_uncertainty(sub),
+    class = "isoformic_stale_read_support"
+  )
+  read <- suppressMessages(add_uncertainty(sub, paths = x$fixture$dirs[keep]))
+  support <- c("n_fragments", "n_unique_fragments", "unique_fraction")
+  testthat::expect_true(all(support %in% colnames(tx_uncertainty(read))))
+  left <- intersect(support, colnames(tx_uncertainty(stored)))
+  testthat::expect_true(all(is.na(unlist(tx_uncertainty(stored)[left]))))
+  testthat::expect_equal(
+    tx_uncertainty(stored)$mean_inf_rv,
+    tx_uncertainty(read)$mean_inf_rv
+  )
+  # The samples of the object, in another order and after saving
+  path <- fs::path(withr::local_tempdir(), "exp")
+  suppressMessages(write_isoformic(x$iso, path))
+  for (same in list(
+    x$iso[, rev(names(x$fixture$dirs))],
+    read_isoformic(path)
+  )) {
+    testthat::expect_no_message(
+      again <- add_uncertainty(same),
+      class = "isoformic_stale_read_support"
+    )
+    testthat::expect_identical(
+      tx_uncertainty(again)[support],
+      tx_uncertainty(x$iso)[support]
+    )
+  }
+
+  # An experiment of an earlier version, which did not record the samples
+  earlier <- x$iso
+  earlier@metadata$uncertainty_support_samples <- NULL
+  earlier@metadata$uncertainty_group <- "condition"
+  earlier@metadata$uncertainty_levels <- "a|b"
+  testthat::expect_no_match(uncertainty_methods(earlier), "The contrast was")
+  testthat::expect_message(
+    add_uncertainty(suppressMessages(earlier[, keep])),
+    class = "isoformic_stale_read_support"
+  )
+  # A table given without paths is that of the samples of the object
+  table <- data.frame(
+    transcript_id = rownames(sub),
+    identifiable_fraction = 1,
+    identifiable = TRUE
+  )
+  given <- suppressMessages(add_uncertainty(sub, identifiability = table))
+  testthat::expect_no_message(
+    again <- add_uncertainty(given),
+    class = "isoformic_stale_read_support"
+  )
+  testthat::expect_true("identifiable" %in% colnames(tx_uncertainty(again)))
+
+  # The key of the samples does not depend on the session
+  ids <- c("control_1", "KD_1", "Contr\u00f4le_1")
+  key <- samples_key(ids)
+  latin1 <- iconv(ids, "UTF-8", "latin1")
+  testthat::expect_identical(samples_key(rev(latin1)), key)
+  withr::with_collate("C", testthat::expect_identical(samples_key(ids), key))
+
+  # The methods text has the contrast of the stored table only
+  contrast <- add_uncertainty(x$iso, group = "condition")
+  testthat::expect_match(uncertainty_methods(contrast), "The contrast was")
+  testthat::expect_no_match(
+    uncertainty_methods(add_uncertainty(contrast)),
+    "The contrast was"
+  )
 })

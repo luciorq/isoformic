@@ -18,11 +18,15 @@ download_reference_url(
 \item{output_path}{Directory where the file is saved; \code{":cache:"} (the
 default) is the package cache.}
 
-\item{file_name}{File name to use; defaults to the last part of the URL.}
+\item{file_name}{File name to use; defaults to the last part of the URL. A
+file with this name in \code{output_path} is taken to be the file of the URL,
+also without a connection. Give a name to a file that shares its own with
+another one, for example the annotation releases of one NCBI assembly.}
 
 \item{timeout_limit}{Maximum time in seconds for each attempt of the
-download; a failed download is not started again after this time.
-\code{options("timeout")} is used when it is larger. Defaults to \code{3600}.}
+download (\code{wget} has no such limit); a failed download is not started
+again after this time. \code{options("timeout")} is used when it is larger.
+Defaults to \code{3600}.}
 
 \item{method}{Method used by \code{\link[utils:download.file]{utils::download.file()}}. Defaults to
 \code{"auto"}.}

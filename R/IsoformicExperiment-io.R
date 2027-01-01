@@ -9,8 +9,10 @@
 #' ```
 #' <path>/
 #'   experiment.parquet        key/value: experiment_name, annot_path,
-#'                             isoformic_version, written_at
+#'                             isoformic_version, written_at, and the order
+#'                             of the assays and enrichment results
 #'   col_data.parquet          sample metadata
+#'   col_data_levels.parquet   levels of the factor columns of col_data
 #'   metadata.parquet          key/value: scalar entries of `metadata`
 #'   tx_type_palette.parquet   transcript_type, color
 #'   assays/<name>.parquet     transcript_id + one column per sample
@@ -70,7 +72,10 @@
 #' The new directory is built next to `path` and moved in place at the end,
 #' so a failed write leaves an existing experiment as it was. With
 #' `overwrite = TRUE`, a non-empty `path` is replaced only when it holds an
-#' `experiment.parquet` file.
+#' `experiment.parquet` file. When `path` is a symbolic link, the directory
+#' behind it is replaced and the link stays. A mount point, such as the volume
+#' of a container, cannot be replaced itself: the old files in it are deleted
+#' when all the new ones are there, so it needs room for both.
 #'
 #' @param self An [IsoformicExperiment].
 #' @param path Directory to write to or read from. For `write_isoformic()`
@@ -120,61 +125,324 @@ S7::method(write_isoformic, IsoformicExperiment) <- function(
       get_isoformic_cache("experiments", self@experiment_name)
   }
   check_string(path)
-  path <- as.character(fs::path_abs(path))
-  if (fs::dir_exists(path) && length(fs::dir_ls(path))) {
-    if (!isTRUE(overwrite)) {
-      cli::cli_abort(
-        message = c(
-          x = "Directory {.path {path}} already exists and is not empty.",
-          i = "Use {.code overwrite = TRUE} to replace it."
-        ),
-        class = "isoformic_dir_exists"
-      )
-    }
-    if (!fs::file_exists(fs::path(path, "experiment.parquet"))) {
-      cli::cli_abort(
-        message = c(
-          x = "{.path {path}} is not an isoformic experiment directory.",
-          i = "Refusing to delete it; remove it yourself or choose another {.arg path}."
-        ),
-        class = "isoformic_not_experiment_dir"
-      )
-    }
+  path <- as.character(fs::path_abs(fs::path_expand(path)))
+  # The directory itself is replaced, not a symbolic link to it
+  final_path <- real_path(path)
+  check_replaceable(final_path, overwrite)
+  replace_directory(final_path, function(dir) {
+    annot_path <- store_annotation(
+      self@annot_path,
+      c(path, final_path),
+      dir,
+      copy_annotation
+    )
+    write_experiment_files(self, dir, annot_path)
+    # Another session can have written an experiment there in the meantime
+    check_replaceable(final_path, overwrite)
+  })
+  # An annotation that was inside the old directory is now the copy
+  copy <- as.character(fs::path(path, "annotation"))
+  if (
+    !is.null(self@annot_path) &&
+      !is_annotation_dir(self@annot_path) &&
+      is_annotation_dir(copy)
+  ) {
+    self@annot_path <- copy
   }
-  # Write into a sibling directory and swap it in at the end, so that the
-  # data being replaced (including an annotation copied inside it) is still
-  # there while the new directory is built, and survives a failed write.
-  final_path <- path
-  path <- paste0(final_path, ".writing-", Sys.getpid())
-  if (fs::dir_exists(path)) {
-    fs::dir_delete(path)
+  self@data_path <- path
+  invisible(self)
+}
+
+#' Abort unless an experiment can be written to `path`
+#' @keywords internal
+#' @noRd
+check_replaceable <- function(path, overwrite, call = rlang::caller_env()) {
+  is_file <- file.exists(path) && !dir.exists(path)
+  # Not `list.files()`, for which a directory that it cannot read is empty
+  content <- if (dir.exists(path)) {
+    as.character(fs::path_file(fs::dir_ls(path, all = TRUE)))
   }
+  # These keep an empty directory in a repository, or come from macOS
+  content <- setdiff(content, c(".gitkeep", ".keep", ".DS_Store"))
+  # And these are written at this moment (see `replace_directory()`)
+  content <- content[!is_unfinished(content)]
+  if (!is_file && !length(content)) {
+    return(invisible(path))
+  }
+  if (!is_file && !isTRUE(overwrite)) {
+    cli::cli_abort(
+      message = c(
+        x = "Directory {.path {path}} already exists and is not empty.",
+        i = "Use {.code overwrite = TRUE} to replace it."
+      ),
+      class = "isoformic_dir_exists",
+      call = call
+    )
+  }
+  if (!fs::file_exists(fs::path(path, "experiment.parquet"))) {
+    cli::cli_abort(
+      message = c(
+        x = "{.path {path}} is not an isoformic experiment directory.",
+        i = "Refusing to delete it; remove it yourself or choose another {.arg path}."
+      ),
+      class = "isoformic_not_experiment_dir",
+      call = call
+    )
+  }
+  invisible(path)
+}
+
+#' Write a directory and put it in the place of another one
+#'
+#' The new directory is built next to the old one, so that the data being
+#' replaced (including an annotation copied inside it) is still there while it
+#' is written. The old one is moved aside and deleted only when the new one is
+#' in its place: a call that fails or is interrupted leaves the old one.
+#'
+#' The parent of a mount point often belongs to another user. The new directory
+#' is then built inside the old one.
+#' @param path The directory, without symbolic links (see `real_path()`).
+#' @param write Function of a directory that writes the files in it.
+#' @keywords internal
+#' @noRd
+replace_directory <- function(path, write) {
+  building <- unfinished_path(path)
+  if (dir.exists(path) && !can_make(building)) {
+    building <- unfinished_path(inside_of(path))
+  }
+  is_inside <- startsWith(building, paste0(path, "/"))
+  id <- sub("^.*-", "", building)
+  # Not a name that `unfinished_path()` cleans up: if the session is killed
+  # between the two moves, this is the only copy
+  old <- paste0(path, ".replaced-", id)
   on.exit(
-    if (fs::dir_exists(path)) fs::dir_delete(path),
+    {
+      if (fs::dir_exists(old) && !fs::dir_exists(path)) {
+        move_directory(old, path)
+      }
+      if (fs::dir_exists(building)) fs::dir_delete(building)
+    },
     add = TRUE
   )
-  fs::dir_create(path)
+  fs::dir_create(building)
+  write(building)
+  if (is_inside || (fs::dir_exists(path) && !rename_directory(path, old))) {
+    return(replace_content(path, building))
+  }
+  move_directory(building, path)
+  if (fs::dir_exists(old)) {
+    rlang::try_fetch(
+      fs::dir_delete(old),
+      error = function(cnd) {
+        cli::cli_warn(
+          c(
+            "!" = "{.path {path}} is written, but the old one could not be deleted from {.path {old}}."
+          ),
+          parent = cnd
+        )
+      }
+    )
+  }
+  invisible(path)
+}
 
-  annot_path_stored <- store_annotation(
-    self@annot_path,
-    final_path,
-    path,
-    copy_annotation
+#' Can a directory be made with this path?
+#'
+#' It is there afterwards. Only an attempt tells: the permissions are not all
+#' that decides.
+#' @keywords internal
+#' @noRd
+can_make <- function(path) {
+  dir.create(path, showWarnings = FALSE)
+}
+
+#' Path in a directory for what is not one of its files yet
+#' @keywords internal
+#' @noRd
+inside_of <- function(path) {
+  paste0(path, "/.isoformic")
+}
+
+#' Replace what is in a directory that cannot be renamed
+#'
+#' Such as a mount point (the volume of a container) or a directory of a
+#' container image. All the new files are put into a directory in `path` first,
+#' so a full disk leaves what was there. Then the old ones are deleted and the
+#' new ones moved up, and the last one to come is the one that makes the
+#' directory an experiment. If that fails, the error says where the new files
+#' are, in a directory that `unfinished_path()` does not clean up.
+#' @param path The directory.
+#' @param building The new directory, complete, in `path` or next to it.
+#' @keywords internal
+#' @noRd
+replace_content <- function(path, building) {
+  if (!startsWith(building, paste0(path, "/"))) {
+    part <- unfinished_path(inside_of(path))
+    on.exit(if (fs::dir_exists(part)) fs::dir_delete(part), add = TRUE)
+    rlang::try_fetch(
+      copy_directory(building, part),
+      error = function(cnd) {
+        cli::cli_abort(
+          message = c(
+            x = "Could not write to {.path {path}}.",
+            i = "What was there is still there."
+          ),
+          class = "isoformic_directory_not_replaced",
+          parent = cnd
+        )
+      }
+    )
+    building <- part
+  }
+  new <- paste0(inside_of(path), ".new-", sub("^.*-", "", building))
+  move_directory(building, new)
+  at <- new
+  rlang::try_fetch(
+    {
+      last <- "experiment.parquet"
+      old <- fs::dir_ls(path, all = TRUE)
+      names <- as.character(fs::path_file(old))
+      old <- old[names != fs::path_file(new) & !is_unfinished(names)]
+      for (entry in old[order(fs::path_file(old) != last)]) {
+        delete_entry(entry)
+      }
+      entries <- as.character(fs::path_file(fs::dir_ls(new, all = TRUE)))
+      for (entry in c(setdiff(entries, last), intersect(entries, last))) {
+        put_entry(fs::path(new, entry), fs::path(path, entry))
+        at <- c(new, path)
+      }
+    },
+    error = function(cnd) {
+      cli::cli_abort(
+        message = c(
+          x = "Could not replace the files of {.path {path}}.",
+          i = "What was written is in {.path {at}}."
+        ),
+        class = "isoformic_directory_not_replaced",
+        parent = cnd
+      )
+    }
   )
+  fs::dir_delete(new)
+  invisible(path)
+}
+
+#' Delete a file, a directory or a link, and not what the link points to
+#'
+#' `fs::file_delete()` empties a directory behind a link.
+#' @keywords internal
+#' @noRd
+delete_entry <- function(path) {
+  if (fs::is_link(path)) fs::link_delete(path) else fs::file_delete(path)
+}
+
+#' Move a file or a directory, or copy it where it cannot be moved
+#'
+#' The layers of a container image can refuse to rename a directory.
+#' @keywords internal
+#' @noRd
+put_entry <- function(from, to) {
+  if (!rename_path(from, to)) {
+    copy <- if (fs::is_dir(from)) fs::dir_copy else fs::file_copy
+    copy(from, to)
+  }
+  invisible(to)
+}
+
+#' Rename a directory, or fail when there is one with the new name
+#'
+#' `fs::file_move()` would move it into that directory.
+#' @returns `rename_directory()` returns `FALSE` when it cannot be renamed.
+#' @keywords internal
+#' @noRd
+rename_directory <- function(from, to) {
+  !dir.exists(to) && rename_path(from, to)
+}
+
+rename_path <- function(from, to) {
+  suppressWarnings(file.rename(from, to))
+}
+
+move_directory <- function(from, to) {
+  if (!rename_directory(from, to)) {
+    cli::cli_abort(
+      message = c(
+        x = "Could not move {.path {from}} to {.path {to}}.",
+        i = "Another session may be writing there."
+      ),
+      class = "isoformic_directory_not_moved"
+    )
+  }
+  invisible(to)
+}
+
+#' Write the files of an experiment to `path`, a new directory
+#' @keywords internal
+#' @noRd
+write_experiment_files <- function(self, path, annot_path) {
   write_parquet(
-    list_to_kv(list(
-      experiment_name = self@experiment_name,
-      annot_path = annot_path_stored,
-      isoformic_version = as.character(utils::packageVersion("isoformic")),
-      written_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+    list_to_kv(c(
+      list(
+        experiment_name = self@experiment_name,
+        annot_path = annot_path,
+        isoformic_version = as.character(utils::packageVersion("isoformic")),
+        written_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+      ),
+      order_to_kv("assay", self@assays),
+      order_to_kv("gene_assay", prop_raw(self, "gene_assays")),
+      order_to_kv("gsea", self@gsea)
     )),
     fs::path(path, "experiment.parquet")
   )
   if (!is.null(self@col_data)) {
     write_parquet(self@col_data, fs::path(path, "col_data.parquet"))
+    levels_table <- factor_levels_table(self@col_data)
+    if (nrow(levels_table)) {
+      write_parquet(levels_table, fs::path(path, "col_data_levels.parquet"))
+    }
   }
-  # The inferential replicates go to inf_reps/, one file per draw; their
-  # type, number and moments count go to metadata.parquet
+  write_experiment_metadata(self, path)
+  pal <- self@tx_type_palette
+  write_parquet(
+    tibble::tibble(transcript_type = names(pal), color = unname(pal)),
+    fs::path(path, "tx_type_palette.parquet")
+  )
+  write_assay_dir(self@assays, fs::path(path, "assays"), "transcript_id")
+  write_assay_dir(
+    prop_raw(self, "gene_assays"),
+    fs::path(path, "gene_assays"),
+    "gene_id"
+  )
+  dea <- self@dea
+  for (nm in intersect(
+    c("det", "deg", uncertainty_table_names()),
+    names(dea)
+  )) {
+    write_parquet(dea[[nm]], fs::path(path, "dea", nm, ext = "parquet"))
+  }
+  if (!is.null(dea[["cutoffs"]])) {
+    write_parquet(
+      list_to_kv(dea[["cutoffs"]]),
+      fs::path(path, "dea", "cutoffs.parquet")
+    )
+  }
+  gsea_files <- list_file_names(rlang::names2(self@gsea))
+  for (i in seq_along(self@gsea)) {
+    write_parquet(
+      flatten_list_columns(self@gsea[[i]]),
+      fs::path(path, "gsea", paste0(gsea_files[[i]], ".parquet"))
+    )
+  }
+  invisible(path)
+}
+
+#' Write the metadata of an experiment and its inferential replicates
+#'
+#' The replicates go to `inf_reps/`, one file per draw; their type, number and
+#' moments count go to `metadata.parquet`.
+#' @keywords internal
+#' @noRd
+write_experiment_metadata <- function(self, path) {
   meta <- self@metadata
   # Read as the draws of the object: the selection of a subset applies
   # even when list operations dropped its attribute
@@ -203,42 +471,105 @@ S7::method(write_isoformic, IsoformicExperiment) <- function(
   if (length(meta)) {
     write_parquet(list_to_kv(meta), fs::path(path, "metadata.parquet"))
   }
-  pal <- self@tx_type_palette
-  write_parquet(
-    tibble::tibble(transcript_type = names(pal), color = unname(pal)),
-    fs::path(path, "tx_type_palette.parquet")
-  )
-  write_assay_dir(self@assays, fs::path(path, "assays"), "transcript_id")
-  write_assay_dir(
-    prop_raw(self, "gene_assays"),
-    fs::path(path, "gene_assays"),
-    "gene_id"
-  )
-  dea <- self@dea
-  for (nm in intersect(
-    c("det", "deg", uncertainty_table_names()),
-    names(dea)
-  )) {
-    write_parquet(dea[[nm]], fs::path(path, "dea", nm, ext = "parquet"))
+  invisible(path)
+}
+
+#' Names of a list, in order, as key/value entries
+#'
+#' The elements are written to one file each, and files have no order: the
+#' first assay, for example, is the default one. They cannot have every name
+#' either (see `list_file_names()`). `in_stored_order()` gives the elements
+#' read back the names and the order of the entries; those without an entry
+#' (directories of earlier versions have none) come last, as they are.
+#' @keywords internal
+#' @noRd
+order_to_kv <- function(what, x) {
+  out <- as.list(rlang::names2(x))
+  names(out) <- sprintf("%s_%d", what, seq_along(out))
+  out
+}
+
+#' @keywords internal
+#' @noRd
+in_stored_order <- function(x, info, what) {
+  keys <- grep(paste0("^", what, "_[0-9]+$"), names(info), value = TRUE)
+  keys <- keys[order(as.integer(sub("^.*_", "", keys)))]
+  stored <- as.character(unlist(info[keys], use.names = FALSE))
+  files <- list_file_names(stored)
+  found <- files %in% names(x)
+  others <- setdiff(names(x), files)
+  out <- x[c(files[found], others)]
+  names(out) <- c(stored[found], others)
+  out
+}
+
+#' Names of the files of the elements of a list
+#'
+#' Those of the elements, except for what a file name cannot have on some
+#' system (`KO/WT`, a dot at the start, `CON` on Windows), which is written as
+#' in a URL, and for names that differ only in case (`TPM`, `tpm`), which are
+#' one file on macOS and Windows.
+#' @keywords internal
+#' @noRd
+list_file_names <- function(names) {
+  encode <- function(name) {
+    if (!nzchar(name)) {
+      return("%")
+    }
+    chars <- strsplit(name, "", fixed = TRUE)[[1L]]
+    bad <- grepl('[[:cntrl:]/\\\\:*?"<>|%]', chars)
+    device <- "^([.]|(con|prn|aux|nul|com[0-9]|lpt[0-9])([.]|$))"
+    bad[1L] <- bad[1L] || grepl(device, name, ignore.case = TRUE)
+    chars[bad] <- sprintf("%%%02X", vapply(chars[bad], utf8ToInt, integer(1L)))
+    paste(chars, collapse = "")
   }
-  if (!is.null(dea[["cutoffs"]])) {
-    write_parquet(
-      list_to_kv(dea[["cutoffs"]]),
-      fs::path(path, "dea", "cutoffs.parquet")
+  files <- vapply(as.character(names), encode, character(1L), USE.NAMES = FALSE)
+  again <- which(duplicated(tolower(files)))
+  files[again] <- paste0(files[again], "%", again)
+  files
+}
+
+#' Levels of the factor columns of a table, one row per level
+#'
+#' Parquet keeps a factor as text. The order of the levels is the reference of
+#' the group contrasts, so without them a contrast can change its sign.
+#' `restore_factors()` makes the columns factors again.
+#' @keywords internal
+#' @noRd
+factor_levels_table <- function(table) {
+  factors <- as.list(table)[vapply(table, is.factor, logical(1L))]
+  rows <- lapply(names(factors), function(name) {
+    values <- factors[[name]]
+    tibble::tibble(
+      column = name,
+      level = levels(values),
+      ordered = is.ordered(values)
     )
+  })
+  empty <- tibble::tibble(
+    column = character(),
+    level = character(),
+    ordered = logical()
+  )
+  dplyr::bind_rows(empty, rows)
+}
+
+#' @keywords internal
+#' @noRd
+restore_factors <- function(table, levels_table) {
+  for (column in intersect(unique(levels_table$column), names(table))) {
+    rows <- levels_table$column == column
+    values <- as.character(table[[column]])
+    # A file edited by hand can have other values: they would become missing
+    if (all(is.na(values) | values %in% levels_table$level[rows])) {
+      table[[column]] <- factor(
+        values,
+        levels = levels_table$level[rows],
+        ordered = levels_table$ordered[rows][[1L]]
+      )
+    }
   }
-  for (nm in names(self@gsea)) {
-    write_parquet(
-      flatten_list_columns(self@gsea[[nm]]),
-      fs::path(path, "gsea", nm, ext = "parquet")
-    )
-  }
-  if (fs::dir_exists(final_path)) {
-    fs::dir_delete(final_path)
-  }
-  fs::file_move(path, final_path)
-  self@data_path <- final_path
-  invisible(self)
+  table
 }
 
 #' Copy the annotation into an experiment directory when it must be
@@ -246,16 +577,26 @@ S7::method(write_isoformic, IsoformicExperiment) <- function(
 #' The annotation is copied with `copy_annotation = TRUE`, and always when it
 #' lies inside the directory being replaced (it would be lost). Returns the
 #' annotation path to record: `"annotation"` for a copy, the path otherwise.
+#' @param final_path The directory being replaced: as it was given, and with
+#'   its symbolic links resolved (the last one).
 #' @keywords internal
 #' @noRd
 store_annotation <- function(annot_path, final_path, path, copy_annotation) {
   if (is.null(annot_path)) {
     return("")
   }
-  annot_inside <- startsWith(
-    as.character(fs::path_abs(annot_path)),
-    paste0(final_path, .Platform$file.sep)
+  # One directory can be spelled in several ways
+  spellings <- c(
+    as.character(fs::path_abs(fs::path_expand(annot_path))),
+    real_path(annot_path)
   )
+  annot_inside <- any(vapply(
+    final_path,
+    function(dir) any(startsWith(paste0(spellings, "/"), paste0(dir, "/"))),
+    logical(1L)
+  ))
+  is_experiment <- any(spellings %in% final_path)
+  final_path <- final_path[[length(final_path)]]
   # An annotation in the session temporary directory is removed when the
   # session ends: copy it unless the experiment is written there as well
   annot_temporary <- !isTRUE(copy_annotation) &&
@@ -278,7 +619,15 @@ store_annotation <- function(annot_path, final_path, path, copy_annotation) {
       class = "isoformic_annotation_copied"
     )
   }
-  fs::dir_copy(annot_path, fs::path(path, "annotation"))
+  copy <- fs::path(path, "annotation")
+  if (is_experiment) {
+    # The tables are next to those of the experiment: only they are copied
+    files <- fs::path(annot_path, annot_file_names())
+    fs::dir_create(copy)
+    fs::file_copy(files[fs::file_exists(files)], copy)
+  } else {
+    copy_directory(annot_path, copy)
+  }
   # The stored ORF table is not valid for the copy (it is keyed by the file
   # times of the annotation): it is computed again when it is needed
   copied_orfs <- fs::path(path, "annotation", "annot_data_orfs.parquet")
@@ -288,27 +637,31 @@ store_annotation <- function(annot_path, final_path, path, copy_annotation) {
   "annotation"
 }
 
+#' Copy a directory, and the files that its links point to
+#'
+#' `fs::dir_copy()` copies a link as a link, which has no meaning in another
+#' directory or on another computer. Links to nothing are left out.
+#' @keywords internal
+#' @noRd
+copy_directory <- function(from, to) {
+  fs::dir_create(to)
+  entries <- as.character(fs::dir_ls(from, all = TRUE))
+  for (entry in entries[file.exists(entries)]) {
+    # Not `file.copy()`, which does not say why it failed
+    copy <- if (dir.exists(entry)) fs::dir_copy else fs::file_copy
+    copy(entry, fs::path(to, fs::path_file(entry)))
+  }
+  invisible(to)
+}
+
 #' Is a path under the temporary directory of the R session?
 #'
 #' [tempdir()] is removed when the R session ends, so an annotation stored
-#' there cannot be referenced by an experiment written elsewhere. The path
-#' need not exist: symbolic links are resolved on its deepest existing
-#' parent.
+#' there cannot be referenced by an experiment written elsewhere.
 #' @keywords internal
 #' @noRd
 in_session_tempdir <- function(path) {
-  tmp <- as.character(fs::path_real(session_tempdir()))
-  path <- as.character(fs::path_abs(path))
-  rest <- character()
-  while (!fs::file_exists(path) && !identical(fs::path_dir(path), path)) {
-    rest <- c(fs::path_file(path), rest)
-    path <- as.character(fs::path_dir(path))
-  }
-  resolved <- as.character(fs::path_real(path))
-  if (length(rest) > 0L) {
-    resolved <- as.character(do.call(fs::path, as.list(c(resolved, rest))))
-  }
-  startsWith(resolved, paste0(tmp, .Platform$file.sep))
+  startsWith(real_path(path), paste0(real_path(session_tempdir()), "/"))
 }
 
 #' The session temporary directory (a function so tests can replace it)
@@ -323,11 +676,12 @@ write_assay_dir <- function(assays, dir, id_col, collect = gc_pacer()) {
     return(invisible(NULL))
   }
   fs::dir_create(dir)
-  for (nm in names(assays)) {
-    m <- assays[[nm]]
+  files <- list_file_names(rlang::names2(assays))
+  for (i in seq_along(assays)) {
+    m <- assays[[i]]
     write_parquet(
       matrix_to_table(m, id_col),
-      fs::path(dir, nm, ext = "parquet")
+      fs::path(dir, paste0(files[[i]], ".parquet"))
     )
     # Free the tables of the matrices written so far once they add up: the
     # tables of many matrices (assays, or the draws of the inferential
@@ -429,12 +783,35 @@ read_assay_dir <- function(dir, id_col, keep_type = FALSE) {
   if (!fs::dir_exists(dir)) {
     return(list())
   }
-  files <- fs::dir_ls(dir, glob = "*.parquet")
-  out <- lapply(files, function(f) {
+  lapply(list_element_files(dir), function(f) {
     table_to_matrix(read_parquet(f), id_col, keep_type = keep_type)
   })
-  names(out) <- fs::path_ext_remove(fs::path_file(files))
-  out
+}
+
+#' Files of the elements of a list, by the names that they were written with
+#'
+#' An earlier version wrote an element called `KO/WT` to `KO/WT.parquet`, and
+#' one with a dot at the start to a hidden file.
+#' @returns The paths, named without the directory and the extension. Those that
+#'   the earlier version did not find come last, so the default assay is the
+#'   same.
+#' @keywords internal
+#' @noRd
+list_element_files <- function(dir) {
+  files <- fs::dir_ls(
+    dir,
+    recurse = TRUE,
+    all = TRUE,
+    type = c("file", "symlink")
+  )
+  names <- as.character(fs::path_rel(files, dir))
+  # macOS adds `._x.parquet` to `x.parquet` on the disks of other systems
+  is_element <- endsWith(names, ".parquet") & !grepl("(^|/)[.]_", names)
+  files <- as.character(files[is_element])
+  # Not `fs::path_ext_remove()`, which takes a dot at the end of a name too
+  names <- sub("[.]parquet$", "", names[is_element])
+  was_lost <- grepl("^[.]|/", names)
+  stats::setNames(files, names)[order(was_lost)]
 }
 
 #' Keys of metadata.parquet that describe the stored inferential replicates
@@ -708,7 +1085,7 @@ flatten_list_columns <- function(df) {
 #' @export
 read_isoformic <- function(path, annot_path = NULL) {
   assert_dir_exists(path)
-  path <- as.character(fs::path_abs(path))
+  path <- as.character(fs::path_abs(fs::path_expand(path)))
   exp_file <- fs::path(path, "experiment.parquet")
   if (!fs::file_exists(exp_file)) {
     cli::cli_abort(
@@ -735,6 +1112,10 @@ read_isoformic <- function(path, annot_path = NULL) {
     read_parquet(col_data_file)
   } else {
     NULL
+  }
+  levels_file <- fs::path(path, "col_data_levels.parquet")
+  if (fs::file_exists(levels_file)) {
+    col_data <- restore_factors(col_data, read_parquet(levels_file))
   }
   meta_file <- fs::path(path, "metadata.parquet")
   metadata <- if (fs::file_exists(meta_file)) {
@@ -798,16 +1179,23 @@ read_isoformic <- function(path, annot_path = NULL) {
   gsea <- list()
   gsea_dir <- fs::path(path, "gsea")
   if (fs::dir_exists(gsea_dir)) {
-    files <- fs::dir_ls(gsea_dir, glob = "*.parquet")
-    gsea <- lapply(files, read_parquet)
-    names(gsea) <- fs::path_ext_remove(fs::path_file(files))
+    gsea <- lapply(list_element_files(gsea_dir), read_parquet)
+    gsea <- in_stored_order(gsea, info, "gsea")
   }
   IsoformicExperiment(
     experiment_name = info[["experiment_name"]],
     annot_path = annot_path,
-    assays = read_assay_dir(fs::path(path, "assays"), "transcript_id"),
+    assays = in_stored_order(
+      read_assay_dir(fs::path(path, "assays"), "transcript_id"),
+      info,
+      "assay"
+    ),
     col_data = col_data,
-    gene_assays = read_assay_dir(fs::path(path, "gene_assays"), "gene_id"),
+    gene_assays = in_stored_order(
+      read_assay_dir(fs::path(path, "gene_assays"), "gene_id"),
+      info,
+      "gene_assay"
+    ),
     dea = dea,
     gsea = gsea,
     metadata = metadata,

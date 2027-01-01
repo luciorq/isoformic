@@ -4,10 +4,11 @@
 # analyses. Each dataset is pinned to a source version, rebuilt from the
 # source files by a `build_frozen_*()` function (so the processing is code,
 # not a one-off script) and distributed as a Parquet file attached to a
-# GitHub release of this repository. `fetch_frozen_data()` downloads the
-# release file, or rebuilds it from the sources when it cannot, and verifies
-# the MD5 recorded in the registry. See data-raw/README.md for the update
-# procedure.
+# GitHub release of this repository; the small ones are also in
+# `inst/extdata/frozen/`. `fetch_frozen_data()` takes the file of the package
+# or downloads that of the release, or rebuilds it from the sources when it
+# cannot, and verifies the MD5 recorded in the registry. See
+# data-raw/README.md for the update procedure.
 
 #' Frozen Reference Datasets
 #'
@@ -31,19 +32,23 @@
 #'
 #' `frozen_datasets()` lists them with version, source URLs and the MD5 of
 #' the frozen file. `fetch_frozen_data()` returns the local path of a
-#' dataset, downloading the frozen file from the first mirror that has it
-#' (`frozen_mirrors()`: any URL in `options(isoformic.frozen_mirrors = )`,
-#' the package's GitHub release, then the Zenodo snapshot of the processed
-#' files) or, when that is not possible (`build = "auto"`) or asked for
-#' (`build = "always"`), rebuilding it from the source files with the
-#' matching `build_frozen_*()` function. `read_frozen_data()` fetches and
+#' dataset. `nmd_exons` comes with the package and needs no connection. The
+#' others are downloaded from the first mirror that has the frozen file
+#' (`frozen_mirrors()`: the URLs and directories in
+#' `options(isoformic.frozen_mirrors = )`, the package's GitHub release, then
+#' the Zenodo snapshot of the processed files) or, when that is not possible
+#' (`build = "auto"`) or asked for (`build = "always"`), rebuilt from the
+#' source files, which can be several gigabytes on the servers of others, with
+#' the matching `build_frozen_*()` function. `read_frozen_data()` fetches and
 #' reads it. `bundle_frozen_data()` assembles the snapshot that is deposited
 #' on Zenodo: every frozen file, the coding potential model, an `MD5SUMS`
 #' file and a README stating versions and sources.
 #'
 #' @param name Dataset name, one of `names(frozen_datasets())`.
 #' @param output_path Directory holding the frozen files; `":cache:"`
-#'   (default) uses `get_isoformic_cache("frozen")`.
+#'   (default) uses `get_isoformic_cache("frozen")`. With the default, a file
+#'   that comes with the package or is in a directory of `mirrors` is used where
+#'   it is; into another directory it is copied.
 #' @param build `"auto"` (download, else build from sources), `"never"` or
 #'   `"always"`.
 #' @param verify Logical, check the MD5 of the file against the registry
@@ -52,8 +57,8 @@
 #'   is a warning, since a file rebuilt from a newer source is still
 #'   usable.
 #' @param release_tag Tag of the GitHub release hosting the frozen files.
-#' @param mirrors Character vector of base URLs tried in order for the
-#'   frozen file; default [frozen_mirrors()].
+#' @param mirrors Character vector of base URLs and directories tried in order
+#'   for the frozen file; default [frozen_mirrors()].
 #' @param ... Reserved for future use; must be empty.
 #'
 #' @returns `frozen_datasets()` returns a tibble; `fetch_frozen_data()` the
@@ -248,39 +253,41 @@ fetch_frozen_data <- function(
   rlang::check_dots_empty()
   build <- rlang::arg_match(build)
   entry <- frozen_dataset_entry(name)
-  dir <- frozen_dir(output_path)
+  in_cache <- identical(output_path, ":cache:")
+  dir <- if (in_cache) get_isoformic_cache("frozen") else output_path
   target <- fs::path(dir, entry$file)
   if (isTRUE(fs::file_exists(target)) && !identical(build, "always")) {
     verify_frozen_md5(target, entry, verify)
     return(invisible(as.character(target)))
   }
   if (!identical(build, "always")) {
-    urls <- vapply(mirrors, frozen_mirror_url, character(1L), file = entry$file)
+    shipped <- fs::path_package("isoformic", "extdata", "frozen")
+    urls <- vapply(
+      c(shipped, mirrors),
+      frozen_mirror_url,
+      character(1L),
+      file = entry$file
+    )
     for (url in urls) {
-      downloaded <- rlang::try_fetch(
-        {
-          download_reference_file(url, as.character(target))
-          TRUE
-        },
-        error = function(cnd) FALSE
+      # Not copied into the cache, which can be read-only on a cluster
+      in_place <- in_cache && !is_url(url)
+      path <- frozen_from_mirror(
+        url,
+        if (!in_place) as.character(target),
+        entry = entry,
+        verify = verify,
+        # A mirror that is busy is left for the next one
+        patience = if (url == urls[[length(urls)]]) Inf else the_network$hurry
       )
-      if (isTRUE(downloaded)) {
-        # A download that fails its checksum is corrupt or stale: discard it
-        # and try the next mirror instead of caching it
-        if (isTRUE(verify_frozen_md5(target, entry, verify, warn = FALSE))) {
-          return(invisible(as.character(target)))
-        }
-        fs::file_delete(target)
-        cli::cli_inform(c(
-          "!" = "Discarded {.url {url}}: its MD5 does not match the registry."
-        ))
+      if (!is.null(path)) {
+        return(invisible(path))
       }
     }
     if (identical(build, "never")) {
       cli::cli_abort(
         message = c(
           x = "Could not download the frozen dataset {.val {name}} from any mirror.",
-          i = "Tried: {.url {urls}}.",
+          i = "Tried: {.url {urls[-1L]}}.",
           i = "Use {.code build = \"auto\"} to rebuild it from its sources."
         ),
         class = "isoformic_download_reference_error"
@@ -291,9 +298,72 @@ fetch_frozen_data <- function(
     ))
   }
   builder <- get(entry$builder, mode = "function")
-  path <- builder(output_path = dir)
+  path <- builder(output_path = frozen_dir(output_path))
   verify_frozen_md5(path, entry, verify)
   invisible(as.character(path))
+}
+
+#' @keywords internal
+#' @noRd
+is_url <- function(path) {
+  grepl("^[a-z]+://", path)
+}
+
+#' Frozen file of a mirror
+#'
+#' A file that fails its checksum is corrupt or stale: it is not kept, and the
+#' next mirror is asked.
+#' @param target Where to save it, or `NULL` to use the one of a directory where
+#'   it is.
+#' @returns The path, or `NULL` when the mirror has no such file.
+#' @keywords internal
+#' @noRd
+frozen_from_mirror <- function(url, target, entry, verify, patience) {
+  there <- if (is.null(target)) {
+    is_readable_file(url)
+  } else {
+    fs::dir_create(fs::path_dir(target))
+    get_frozen_file(url, target, patience)
+  }
+  if (!there) {
+    return(NULL)
+  }
+  path <- as.character(target %||% url)
+  if (isTRUE(verify_frozen_md5(path, entry, verify, warn = FALSE))) {
+    return(path)
+  }
+  if (!is.null(target)) {
+    fs::file_delete(target)
+  }
+  cli::cli_inform(c(
+    "!" = "Discarded {.url {url}}: its MD5 does not match the registry."
+  ))
+  NULL
+}
+
+#' Get a frozen file from a mirror, a URL or a path
+#' @returns `FALSE` when it is not there.
+#' @keywords internal
+#' @noRd
+get_frozen_file <- function(from, target, patience) {
+  if (is_url(from)) {
+    return(tryCatch(
+      {
+        download_reference_file(from, target, patience = patience)
+        TRUE
+      },
+      # Any other error, such as a time limit of the caller, goes on
+      isoformic_download_reference_error = function(cnd) FALSE
+    ))
+  }
+  if (!is_readable_file(from)) {
+    return(FALSE)
+  }
+  part <- unfinished_path(target)
+  on.exit(if (fs::file_exists(part)) fs::file_delete(part), add = TRUE)
+  fs::file_copy(from, part)
+  fs::file_move(part, target)
+  TRUE
 }
 
 #' @rdname frozen_data
@@ -449,13 +519,9 @@ frozen_sources <- function(name, sources_dir = NULL) {
   vapply(
     entry$sources,
     function(url) {
-      download_reference_file(
-        url,
-        as.character(fs::path(
-          sources_dir,
-          fs::path_file(sub("[?#].*$", "", url))
-        ))
-      )
+      # Not from `reference_mirrors()`: the names do not tell the release
+      file <- fs::path_file(sub("[?#].*$", "", url))
+      download_reference_file(url, as.character(fs::path(sources_dir, file)))
     },
     character(1L),
     USE.NAMES = FALSE
@@ -627,11 +693,12 @@ build_frozen_appris_domains <- function(
 #' @noRd
 read_tabular_lines <- function(path, n_cols) {
   path <- as.character(fs::path_abs(path))
+  assert_complete_file(path)
   skip <- count_comment_lines(path)
   con <- duckdb_connect()
   cols <- paste0("'c", seq_len(n_cols), "': 'VARCHAR'", collapse = ", ")
   sql <- glue::glue_sql(
-    "SELECT * FROM read_csv({path}, delim = '\t', header = false, quote = '', skip = {skip},
+    "SELECT * FROM read_csv({duckdb_text_file(path)}, delim = '\t', header = false, quote = '', skip = {skip},
        columns = {{{DBI::SQL(cols)}}}, null_padding = true, strict_mode = false,
        max_line_size = 10000000)",
     .con = con
@@ -643,11 +710,8 @@ read_tabular_lines <- function(path, n_cols) {
 #' @keywords internal
 #' @noRd
 count_comment_lines <- function(path, max_lines = 10000L) {
-  con <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
-    gzfile(path, open = "rt")
-  } else {
-    file(path, open = "rt")
-  }
+  # It reads a file that is not compressed too
+  con <- gzfile(path, open = "rt")
   withr::defer(close(con))
   lines <- readLines(con, n = max_lines, warn = FALSE)
   is_comment <- startsWith(lines, "#")
@@ -800,6 +864,7 @@ build_frozen_polyasite <- function(
 build_frozen_gtex <- function(output_path = ":cache:", sources_dir = NULL) {
   src <- frozen_sources("gtex_transcript_tpm", sources_dir)
   gct <- as.character(fs::path_abs(src[[1L]]))
+  assert_complete_file(gct)
   attributes <- read_delimited(src[[2L]], null_strings = "NA")
   attributes <- attributes[
     attributes$SMAFRZE %in% "RNASEQ",
@@ -809,7 +874,7 @@ build_frozen_gtex <- function(output_path = ":cache:", sources_dir = NULL) {
   header <- DBI::dbGetQuery(
     con,
     glue::glue_sql(
-      "SELECT * FROM read_csv({gct}, delim = '\t', header = true, skip = 2, sample_size = 1) LIMIT 0",
+      "SELECT * FROM read_csv({duckdb_text_file(gct)}, delim = '\t', header = true, skip = 2, sample_size = 1) LIMIT 0",
       .con = con
     )
   )
@@ -849,7 +914,7 @@ build_frozen_gtex <- function(output_path = ":cache:", sources_dir = NULL) {
     con,
     glue::glue_sql(
       "SELECT transcript_id, gene_id, {DBI::SQL(paste(exprs, collapse = ', '))}
-       FROM read_csv({gct}, delim = '\t', header = true, skip = 2, quote = '',
+       FROM read_csv({duckdb_text_file(gct)}, delim = '\t', header = true, skip = 2, quote = '',
                      columns = {{{DBI::SQL(types)}}}, parallel = false)",
       .con = con
     )

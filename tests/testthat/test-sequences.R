@@ -470,6 +470,27 @@ testthat::test_that("build_coding_model writes a usable model", {
   )
   non <- vapply(1:20, function(i) random_seq(200), character(1L))
   dir <- withr::local_tempdir()
+  iso <- IsoformicExperiment(
+    annot_path = mini_annotation("mini_cds.gff3"),
+    assays = matrix(
+      1,
+      nrow = 5L,
+      dimnames = list(c("tA1", "tA2", "tA3", "tA4", "tB1"), "s1")
+    )
+  )
+  suppressMessages(extract_transcript_sequences(
+    iso,
+    genome_fasta = mini_genome_fasta()
+  ))
+  scores <- function() {
+    list(
+      coding_potential(iso)$coding_probability,
+      transcript_productivity(iso)$coding_probability
+    )
+  }
+  shipped <- scores()
+  # The other tests have the model of the package
+  withr::defer(rm(list = ls(the_coding_model), envir = the_coding_model))
   testthat::expect_message(
     res <- suppressWarnings(build_coding_model(
       cds,
@@ -489,8 +510,25 @@ testthat::test_that("build_coding_model writes a usable model", {
   )))
   testthat::expect_equal(nrow(res$hexamers), 4096L)
   testthat::expect_gt(res$accuracy, 0.9)
-  # Restore the shipped model for the other tests
-  rm("hexamer_table", "coding_model", envir = annotation_cache)
+  # An object that was asked before gets the scores of the new model
+  trained <- scores()
+  testthat::expect_false(identical(trained[[1L]], shipped[[1L]]))
+  testthat::expect_false(identical(trained[[2L]], shipped[[2L]]))
+  new_model <- coding_model_signature()
+  # It is not one of the annotation tables that clear_cache() drops
+  clear_cache(mini_experiment(), annotation = TRUE)
+  testthat::expect_identical(coding_model_signature(), new_model)
+  # A training that fails leaves the model and the files as they were
+  testthat::expect_error(suppressWarnings(build_coding_model(
+    rev(cds)[1:10],
+    c(mrna, NA),
+    non,
+    output_dir = fs::path(dir, "failed")
+  )))
+  testthat::expect_identical(coding_model_signature(), new_model)
+  testthat::expect_length(fs::dir_ls(fs::path(dir, "failed")), 0L)
+  rm(list = ls(the_coding_model), envir = the_coding_model)
+  testthat::expect_identical(scores(), shipped)
 })
 
 testthat::test_that("stream_fasta keeps records longer than 1e6 characters intact across chunks", {

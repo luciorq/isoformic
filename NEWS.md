@@ -88,9 +88,10 @@ analysis and plot is now first a method on the object.
   GENCODE 50), GENCODE Ribo-seq ORFs phase 1 and 2, NMD-inducing exons
   validated by NMD inhibition (Karousis et al. 2021), the PolyASite 2.0
   atlas and GTEx v8 median transcript TPM per tissue. Files are pinned by
-  version and MD5, downloaded from the first mirror that has them
-  (`frozen_mirrors()`: user option, the `frozen-data` GitHub release, the
-  Zenodo snapshot of the processed files) or rebuilt from the sources;
+  version and MD5. The NMD exons come with the package; the others are
+  downloaded from the first mirror that has them (`frozen_mirrors()`: the
+  URLs and directories of the user option, the `frozen-data` GitHub release,
+  the Zenodo snapshot of the processed files) or rebuilt from the sources;
   `bundle_frozen_data()` assembles the Zenodo deposit and
   `data-raw/README.md` documents the update and deposit procedure.
 * New article "What makes an isoform hard to quantify?": three samples
@@ -503,9 +504,9 @@ analysis and plot is now first a method on the object.
 * The bundled example data are rebuilt as Parquet: `example_isoformic()`
   and the files under `system.file("extdata", package = "isoformic")`
   replace the CSV tables of 0.1.2 (see Removed).
-* `download_reference()` discovers files by listing the release directory
-  on the server instead of relying on hard-coded file names, so any current
-  or future GENCODE release (and genome patch, e.g. `GRCh38.p15`) works.
+* `download_reference()` finds a file that it does not know the name of by
+  listing the release directory on the server, so any current or future
+  GENCODE release (and genome patch, e.g. `GRCh38.p15`) works.
   New `region` argument (`"all"`, `"chr"`, `"primary"`) selects the
   annotation flavour; versions are normalised (`49`, `"v49"`, `"38"` for
   mouse). Errors are specific: no internet, release not found (listing the
@@ -730,29 +731,175 @@ analysis and plot is now first a method on the object.
   of the quantification, so the tables recomputed from the stored
   replicates and the replicates written by `write_isoformic()` covered fewer
   transcripts than the tables built from `paths`.
-* `download_reference()` uses a file already in `output_path` without
-  contacting the server when the request determines its name (GENCODE
-  annotations, transcript and poly(A) files, MANE with an explicit
-  `version`, FANTOM CAT), so a cached reference works offline and no longer
-  fails on a transient error listing the release directory. For the other
-  requests (GENCODE genomes, Ensembl annotations of an explicit release,
-  NCBI and T2T assemblies), when the listing fails and exactly one cached
-  file matches, that file is used with a message: a GENCODE genome must be
-  of the release's assembly (GRCh37 up to release 19, GRCm38 up to M25), and
-  an Ensembl `region = "all"` annotation must be the `chr_patch_hapl_scaff`
-  file. Requests for the current Ensembl or MANE release still need the
-  listing.
+* The package depends less on the websites of others.
+  * `download_reference()` knows the names of the files of GENCODE, of human
+    and mouse in Ensembl (with an explicit `version`), of the NCBI assemblies
+    GRCh38, GRCm39 and T2T-CHM13, of MANE (with an explicit `version`) and of
+    FANTOM CAT. Such a file is used from `output_path` without contacting the
+    server, so a cached reference works offline, and asked for directly
+    otherwise. The directory on the server is listed only for the other files
+    and when there is no file with the known name.
+  * The only cached file of an Ensembl release of another species, or of an
+    NCBI accession, is used without contacting the server too (for an Ensembl
+    `region = "all"` annotation the `chr_patch_hapl_scaff` file). When a
+    GENCODE genome cannot be got, the only cached one of the release's assembly
+    (GRCh37 up to release 19, GRCm38 up to M25) is used with a message.
+    Requests for the current Ensembl or MANE release still need the listing.
+  * `options(isoformic.reference_mirrors = )` names directories and base URLs
+    where references are looked for first. A file in a directory is used where
+    it is, so a shared folder serves a cluster without internet access.
+  * The connection is not checked with `curl::has_internet()` any more, which
+    asks servers of Google, Cloudflare and Apple, and failed behind some
+    proxies. `curl` is no longer a suggested package.
 * `download_reference()`, `download_reference_url()`,
   `download_hprc_annotation()`, `download_fantom_cat_tables()` and
   `fetch_frozen_data()` try a failed connection or a busy server (HTTP 5xx,
-  408, 425 and 429) again, up to four times with increasing waits. One
-  refused connection made the call fail. Downloads with `method = "wget"` or
-  `"curl"` are tried once.
+  408, 425 and 429) again with increasing waits, for up to two minutes (one
+  minute to list a directory). One refused connection made the call fail. The
+  server of EBI, which has the files of GENCODE, refuses https connections for
+  minutes while it answers over http: it is then asked over http. The programs
+  of `method = "wget"` and `"curl"` are run once.
+* A transfer that is cut, or that goes silent for half a minute, goes on where
+  it ended when the server can send the rest of the file, and only when the file
+  on the server is still the same. It always started again, and EBI cuts long
+  transfers, so the download of a genome could fail every time. It is also
+  stopped by Ctrl-C within half a minute, and not only at its end.
+* A server that accepts the connection and sends nothing is given up after a
+  minute. It held a download for up to `timeout_limit`, an hour by default.
+* A gzip or zstd file that was cut is an error (class
+  `isoformic_incomplete_file`). R and DuckDB read such a file as if it were
+  complete, so after an interrupted copy `prepare_isoformic_annotation()`,
+  `make_tx_to_gene()`, `extract_transcript_sequences()`, `read_tabular()`,
+  `read_gmt()`, `read_polya_gff()` and `add_uncertainty()` gave a part of the
+  annotation, the sequences, the table or the reads without a message. The
+  download functions check the file too, and do not keep one that was cut or
+  damaged, or a web page in its place. A file of `bgzip` without its end mark
+  gives a warning, as in `samtools`.
+* Annotations and tables are decompressed by what is in the file and not by
+  its name: a `.gff3.gz` that a browser has decompressed can be read, and so
+  can `.bgz`. Those compressed with bzip2, xz or zip give an error that says
+  what to do (class `isoformic_unsupported_compression`).
+* `prepare_isoformic_annotation()` stops when a file has neither genes nor
+  transcripts (class `isoformic_empty_annotation`). An empty file, as a failed
+  copy leaves, gave an empty annotation.
+* `download_reference(reference = "ensembl")` returns the FASTA of the release
+  it is asked for. Ensembl gives its transcript, non-coding and genome FASTA
+  files the same name in every recent release, so the file of an earlier
+  release in the cache was returned for a later one. They are now saved with
+  the release in the name
+  (`Homo_sapiens.GRCh38.116.cdna.all.fa.gz`); files saved without it are not
+  used any more.
+* Two sessions that download the same file at the same time each write a
+  partial file of their own. They shared one, and the first to finish could
+  keep a damaged file.
 * The download functions with `method = "curl"` no longer save the error page
-  of the server as the reference file, and follow redirects.
+  of the server as the reference file, and follow redirects. `timeout_limit`
+  now also holds for `"curl"`, and both `"curl"` and `"wget"` give up a request
+  after a minute of silence (`"wget"` then repeats it by itself).
+* A time limit of the caller (`setTimeLimit()`) ends a download. The files that
+  `download_reference_url()`, `download_hprc_annotation()` and
+  `download_fantom_cat_tables()` find in `output_path` are used without a
+  connection.
 * `download_reference()` no longer reports that a release was not found when
   the server could not be reached. The error has the new class
   `isoformic_download_reference_connection_error` and names the reason.
+* `write_isoformic()` and `read_isoformic()` keep the levels of the factor
+  columns of `col_data` and the order of the assays, gene assays and
+  enrichment results. The factors came back as text, so every contrast whose
+  reference was not the group of the first sample changed its sign, and the
+  assays came back in alphabetical order, so the default assay could change.
+  Experiments saved before this version have neither: set the levels again
+  after reading them, and write them once more.
+* `write_isoformic(overwrite = TRUE)` no longer loses data when the path is a
+  symbolic link, or another spelling (`~`, a linked parent) of the path the
+  object was read from: the directory behind the link is replaced, an
+  annotation inside it is recognised and copied, and the old experiment is
+  deleted only when the new one is in its place. A directory that has only
+  hidden files, such as `.git`, is no longer taken for an empty one.
+* `write_isoformic()` can write to a mount point, such as the volume of a
+  container. It deleted what was there and stopped with an error. Now the old
+  files are deleted when all the new ones are there, so a full volume keeps
+  the experiment that it has.
+* `write_isoformic(copy_annotation = TRUE)` copies the files behind the
+  symbolic links of an annotation directory. It copied the links, which point
+  to nothing in the copy when they are relative or on another computer.
+* `write_parquet()` to a symbolic link writes the file behind the link. The
+  second write replaced the link with a file.
+* `write_isoformic()` keeps the assays, gene assays and enrichment results
+  whose names a file cannot have (`KO/WT`, or a dot at the start), or that
+  differ only in case. They were lost without a message, and a dot at the end
+  of a name was. `read_isoformic()` also finds those that an earlier version
+  wrote and did not read again.
+* Paths with `[`, `*` or `?` and directories called `key=value` are read as
+  they are. DuckDB takes them for a pattern and for a column, so an experiment
+  in `run[1]/` was read from `run1/`, and one below `cutoff=0.05/` could not
+  be read.
+* A sample table with the sample IDs in its first column is read right after a
+  filter or a sort. The row numbers that these leave were taken for the sample
+  IDs, so the samples were not found or, when they are numbers themselves, got
+  the metadata of other samples without a message. When the row names and the
+  first column both name the samples, in another order, a warning says which
+  one is used.
+* `prepare_isoformic_annotation()` and `merge_annotations()` put the tables in
+  place when all of them are written, and `write_parquet()` replaces a file
+  when the new one is complete. A call that was interrupted or ran out of disk
+  space left a cut table, or the exons of the old annotation next to the
+  transcripts of the new one, and the next call used that as the cached
+  annotation.
+* `prepare_isoformic_annotation()` and `merge_annotations()` with
+  `overwrite = TRUE` delete the transcript sequences, splice sites and ORFs of
+  the annotation that they replace, and say so. These files were kept, so a
+  directory made again from another file had the sequences of the old one.
+* `prepare_isoformic_annotation()`, and every function that takes a GFF3 or
+  GTF file, returns the annotation of the file it is given. The directory has
+  the name of the file, so a second file with the same name (`genes.gtf` of
+  two projects in the package cache, or a new version of the file) got the
+  annotation of the first. It now gets a directory of its own, with a suffix
+  computed from its content; with an explicit `annot_name` it is an error
+  (class `isoformic_annotation_source_mismatch`) unless `overwrite = TRUE`.
+  The same holds for another `haplotype` label or `file_type` of the same
+  file. A file that changes while it is read is an error (class
+  `isoformic_annotation_source_changed`).
+* `merge_annotations()` reuses a merged directory only for the same
+  annotations, labels and `id_suffix`, and stops with the same error class
+  otherwise. Two haplotype files with the same name in different folders were
+  merged as two copies of the first one.
+* `productive_fraction()` and `apa_usage()` with `as_matrix = TRUE` return the
+  genes of `gene_name` only. The argument was ignored for the matrix. A factor
+  of gene IDs works in `productive_fraction()`, and `haplotype_summary()`
+  takes the gene IDs of the object, as the help page says.
+* `add_uncertainty()` on a subset of the samples, without `paths`, leaves out
+  the stored read support (`n_fragments`, `unique_fraction`, `identifiable`),
+  which is of all the samples, and says so. Without `paths` it refuses
+  `n_draws`, which it ignored. `uncertainty_methods()` names a contrast only
+  when the object has its fold-change table. An experiment of an earlier
+  version that was saved after such a subset still has the read support of
+  all the samples: give `paths` once to replace it.
+* After `build_coding_model()`, objects that already had ORFs, coding
+  potentials or productivity classes use the new model. Clearing the cache of
+  annotation tables (`clear_cache()`) no longer brings the shipped model back,
+  and a training that fails leaves the model in use as it was.
+* `dominant_isoform()`, `tx_diversity()` and `haplotype_summary()` give `NA` as
+  the dominant isoform of a gene without expression. They named an arbitrary
+  one, with a missing fraction.
+* `join_DEG_DET(use_fdr = TRUE)` computes the q-values of a table that has none
+  (or takes its `padj`), as the object does. When only one of the two tables
+  had a `qvalue` column, no feature of the other was significant.
+* `is_deg_sig()` finds transcript IDs also in a table that has a
+  `transcript_name` column.
+* `prepare_profile_data()` takes a `tx_to_gene` table with factor columns. The
+  transcript types and names were replaced by the codes of the factor.
+* `add_annotation_columns()` never replaces `transcript_id` and `gene_id` by
+  columns of the evidence table: the transcripts without evidence lost their
+  gene.
+* `run_enrichment()`, `run_productivity_enrichment()` and
+  `run_apa_enrichment()` pass `eps` on to `fgsea`.
+* `plot_genomic_context()` and `plot_tx_context()` find a gene by its own name
+  when the exon table has haplotypes, and not only as `"FLT1 (mat)"`, and add
+  the haplotype once. With an `IsoformicExperiment`, each haplotype now has
+  its own panel.
+* `test_usage()` says that the test needs replicates when no group has two
+  samples.
 * `example_isoformic()` copies the bundled annotation directory to a new
   temporary directory on every call and points the object there, so the
   functions that store tables in the annotation

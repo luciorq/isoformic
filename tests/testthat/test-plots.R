@@ -85,6 +85,24 @@ testthat::test_that("prepare_profile_data matches profile_data on loose tables",
   testthat::expect_equal(prof$is_de, ref$is_de)
   testthat::expect_equal(prof$feature_name, ref$feature_name)
 
+  # Factor columns are not replaced by their codes
+  factors <- as.data.frame(tx_annot(iso))
+  factors[] <- lapply(factors, function(x) {
+    if (is.character(x)) factor(x) else x
+  })
+  testthat::expect_identical(
+    prepare_profile_data(
+      txi_transcript = tx_assay(iso, "abundance"),
+      sample_metadata = col_data(iso),
+      tx_to_gene = factors,
+      de_result_gene = de_gene(iso),
+      de_result_transcript = de_tx(iso),
+      var = "condition",
+      gene_name = "GENEA"
+    ),
+    prof
+  )
+
   # tximport-style list and data frame input, no DE tables
   df <- as.data.frame(tx_assay(iso, "abundance"))
   df$transcript_id <- rownames(df)
@@ -141,6 +159,45 @@ testthat::test_that("plot_genomic_context draws transcript structures", {
     transcript_name = c("T1", "T1", "T2")
   )
   expect_ggplot(plot_tx_context(legacy))
+  # The haplotype is added once, and a gene is found by its own name, also
+  # when the names are a factor
+  ex$haplotype <- "mat"
+  ex$gene_name <- factor(ex$gene_name)
+  for (p in list(
+    plot_genomic_context(ex),
+    plot_genomic_context(ex, gene_name = "GENEA"),
+    plot_tx_context(ex)
+  )) {
+    testthat::expect_identical(
+      ggplot2::ggplot_build(p)$plot$labels$title,
+      "GENEA (mat)"
+    )
+  }
+  # One haplotype of a gene is found by the name of its panel
+  both <- rbind(
+    ex,
+    transform(ex, haplotype = "pat", transcript_id = paste0(transcript_id, "p"))
+  )
+  two <- ggplot2::ggplot_build(plot_genomic_context(both, "GENEA"))
+  testthat::expect_setequal(
+    as.character(two$layout$layout$gene_name),
+    c("GENEA (mat)", "GENEA (pat)")
+  )
+  one <- ggplot2::ggplot_build(plot_genomic_context(both, "GENEA (pat)"))
+  testthat::expect_identical(one$plot$labels$title, "GENEA (pat)")
+  # The levels of a factor are the order of the panels
+  genes <- exon_table(iso, c("GENEA", "GENEB"))
+  genes$gene_name <- factor(genes$gene_name, levels = c("GENEB", "GENEA"))
+  panels <- function(exons) {
+    built <- testthat::expect_no_warning(
+      ggplot2::ggplot_build(plot_genomic_context(exons))
+    )
+    testthat::expect_identical(nrow(built$plot$layers[[4L]]$data), nrow(exons))
+    as.character(built$layout$layout$gene_name)
+  }
+  testthat::expect_identical(panels(genes), c("GENEB", "GENEA"))
+  genes$haplotype <- ifelse(genes$gene_name == "GENEA", "mat", NA)
+  testthat::expect_identical(panels(genes), c("GENEB", "GENEA (mat)"))
   testthat::expect_error(
     plot_genomic_context(data.frame(a = 1)),
     class = "isoformic_invalid_exon_table"

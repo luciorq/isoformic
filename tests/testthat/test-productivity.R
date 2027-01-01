@@ -181,6 +181,28 @@ testthat::test_that("productive_fraction honours min_expr, inferential replicate
   # In sample s1 only tA1 (10) and tA2 (5) pass the floor: fully productive
   mat <- productive_fraction(iso, as_matrix = TRUE, min_expr = 3)
   testthat::expect_equal(unname(mat["gA", "s1"]), 1)
+  example <- example_isoformic()
+  mat <- productive_fraction(example, as_matrix = TRUE)
+  genes <- example@annot_data_genes
+  two <- genes[match(rownames(mat)[c(2L, 5L)], genes$gene_id), ]
+  # By name and by identifier, as in the table
+  testthat::expect_identical(
+    productive_fraction(
+      example,
+      as_matrix = TRUE,
+      gene_name = c(two$gene_name[[1L]], two$gene_id[[2L]])
+    ),
+    mat[c(2L, 5L), ]
+  )
+  # A factor is not replaced by its codes
+  testthat::expect_identical(
+    productive_fraction(example, gene_name = factor(two$gene_id)),
+    productive_fraction(example, gene_name = two$gene_id)
+  )
+  testthat::expect_identical(
+    dim(productive_fraction(example, as_matrix = TRUE, gene_name = "none")),
+    c(0L, ncol(mat))
+  )
   testthat::expect_true(
     floored$productive_fraction_a > base$productive_fraction_a
   )

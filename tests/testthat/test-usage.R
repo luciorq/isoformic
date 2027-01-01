@@ -74,6 +74,11 @@ testthat::test_that("test_usage handles groups, filters, scaling and missing bac
   testthat::expect_error(
     test_usage(x$iso, group = "condition", method = "other")
   )
+  one_of_each <- x$iso[, c(1L, ncol(x$iso))]
+  testthat::expect_error(
+    test_usage(one_of_each, group = "condition"),
+    class = "isoformic_no_replicates"
+  )
   # With replicates in the object the counts are divided by the overdispersion
   draws <- lapply(1:10, function(k) {
     m <- tx_assay(x$iso, "counts")

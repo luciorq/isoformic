@@ -249,7 +249,7 @@ run_terminus <- function(
       verbose = verbose
     )
     if (!isTRUE(keep_logs)) {
-      unlink(fs::path(output_dir, folders[[i]], "delta.log"))
+      delete_path(fs::path(output_dir, folders[[i]], "delta.log"))
     }
     invisible(folders[[i]])
   }
@@ -290,7 +290,7 @@ run_terminus <- function(
   )
   if (!isTRUE(keep_logs)) {
     logs <- c("delta.log", "die_roll.log", "infrv.log")
-    unlink(fs::path(
+    delete_path(fs::path(
       output_dir,
       rep(folders, times = length(logs)),
       rep(logs, each = length(folders))
@@ -378,6 +378,7 @@ check_terminus_input <- function(dir) {
       class = "isoformic_no_equivalence_classes"
     )
   }
+  assert_complete_file(as.character(eq))
   con <- gzfile(as.character(eq), open = "r")
   on.exit(close(con), add = TRUE)
   n_tx <- as.integer(readLines(con, n = 1L))

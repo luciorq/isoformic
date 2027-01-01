@@ -470,14 +470,18 @@ stack_collections <- function(collections, results) {
 #' Run the fgsea tasks of an enrichment, serially or on workers
 #'
 #' Each task is a list of `pathways` and `stats`; the other arguments of
-#' `fgsea::fgseaMultilevel()` are common to all tasks.
+#' `fgsea::fgseaMultilevel()` are common to all tasks. `eps` is 0 (p-values
+#' are not cut at a smallest one) unless it is given in `...`.
 #' @keywords internal
 #' @noRd
 run_fgsea_tasks <- function(tasks, labels, min_size, max_size, workers, ...) {
   res <- run_tasks(
     tasks,
     fun = fgsea_multilevel,
-    args = list(minSize = min_size, maxSize = max_size, eps = 0, ...),
+    args = c(
+      list(minSize = min_size, maxSize = max_size),
+      utils::modifyList(list(eps = 0), list(...))
+    ),
     workers = workers,
     labels = labels
   )
@@ -810,6 +814,7 @@ fgsea_multilevel <- function(...) {
 #' @export
 read_gmt <- function(path) {
   assert_file_exists(path)
+  assert_complete_file(path)
   lines <- readLines(path, warn = FALSE)
   lines <- lines[nzchar(trimws(lines))]
   parts <- strsplit(lines, "\t", fixed = TRUE)

@@ -1,15 +1,17 @@
-# Runs the full-data tests (`tests/testthat/test-full.R`): they download
-# + GENCODE and install and run Salmon through condathis, so they are off in
-# + the other workflows and run here with `ISOFORMIC_FULL=true`, weekly, on
-# + releases and on demand.
+# Runs the full-data tests (`tests/testthat/test-full.R`): they use GENCODE,
+# + install and run Salmon through condathis and ask the servers for the files
+# + that the package names, so they are off in the other workflows and run here
+# + with `ISOFORMIC_FULL=true`, weekly, on releases and on demand. A server
+# + that is down skips a test and does not fail it.
 ---
 on:
   release:
     types: [published]
 
   schedule:
-    # Runs every Sunday at 03 AM ET - 7:00 UTC
-    - cron: '0 7 * * 0'
+    # Runs every Wednesday at 03 AM ET - 7:00 UTC: GitHub deletes a cache that
+    # + is not used for seven days, and pkgdown.yaml uses both of them on Sundays
+    - cron: '0 7 * * 3'
 
   workflow_dispatch:
 
@@ -48,6 +50,37 @@ jobs:
         with:
           extra-packages: any::testthat, local::.
           needs: check
+
+      # GENCODE, saved by pkgdown.yaml. Not saved here, where only a part of the
+      # + files is used.
+      - name: Restore the isoformic downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/R/isoformic
+          key: isoformic-cache-${{ runner.os }}-gencode-v50
+
+      # Change the version in the keys with that of `create_salmon_env()`
+      - name: Restore Salmon
+        id: cached
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.local/share/R/condathis
+          key: condathis-${{ runner.os }}-salmon-2.8.0
+
+      # The tests install it for themselves when this fails
+      - name: Install Salmon
+        id: installed
+        continue-on-error: true
+        run: isoformic:::check_env_installed()
+        shell: Rscript {0}
+
+      # Only when it is there: what is saved under a key is never saved again
+      - name: Save Salmon
+        if: steps.installed.outcome == 'success' && steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.local/share/R/condathis
+          key: condathis-${{ runner.os }}-salmon-2.8.0
 
       - name: Run the tests with the full data
         run: |

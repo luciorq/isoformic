@@ -436,6 +436,53 @@ duckdb_run <- function(
   return(invisible(NULL))
 }
 
+#' A file as the first argument of a DuckDB reader
+#'
+#' DuckDB takes the path for a pattern, so `run[1]/x.parquet` would read the
+#' file in `run1/`, and turns a directory called `key=value` into a column of
+#' the table. The special characters are escaped and the columns are switched
+#' off.
+#' @param path One file, or several with the same columns.
+#' @returns SQL, to put in `read_parquet({...})`.
+#' @keywords internal
+#' @noRd
+duckdb_file <- function(path) {
+  path <- gsub("([[*?])", "[\\1]", as.character(fs::path_abs(path)))
+  quoted <- DBI::dbQuoteString(DBI::ANSI(), path)
+  if (length(quoted) > 1L) {
+    quoted <- paste0("[", paste(quoted, collapse = ", "), "]")
+  }
+  DBI::SQL(paste0(quoted, ", hive_partitioning = false"))
+}
+
+#' A text file as the first argument of `read_csv()` of DuckDB
+#'
+#' The compression is told. DuckDB reads it from the end of the name, which for
+#' it is before a `?`, and which does not have to be right.
+#' @inheritParams duckdb_file
+#' @returns SQL, to put in `read_csv({...})`.
+#' @keywords internal
+#' @noRd
+duckdb_text_file <- function(path, call = rlang::caller_env()) {
+  kinds <- vapply(path, file_compression, character(1L), USE.NAMES = FALSE)
+  unknown <- !kinds %in% c("none", "gzip", "zstd")
+  if (any(unknown)) {
+    cli::cli_abort(
+      message = c(
+        x = "Cannot read files compressed with {kinds[unknown][[1L]]}: {.path {path[unknown]}}.",
+        i = "Decompress the file, or compress it with gzip."
+      ),
+      class = "isoformic_unsupported_compression",
+      call = call
+    )
+  }
+  # One for all the files, or else by their names
+  compression <- if (length(unique(kinds)) == 1L) {
+    paste0(", compression = '", kinds[[1L]], "'")
+  }
+  DBI::SQL(paste0(duckdb_file(path), compression))
+}
+
 #' Read and Write Parquet Files
 #'
 #' Thin, dependency-light wrappers around DuckDB for reading tabular files
@@ -481,7 +528,7 @@ read_parquet <- function(path, columns = NULL, n_max = Inf, ...) {
   path <- as.character(fs::path_abs(path))
   con <- duckdb_connect()
   sql <- glue::glue_sql(
-    "SELECT {cols*} FROM read_parquet({path}){limit_sql}",
+    "SELECT {cols*} FROM read_parquet({duckdb_file(path)}){limit_sql}",
     cols = select_cols_sql(con, columns),
     limit_sql = limit_sql(con, n_max),
     .con = con
@@ -496,7 +543,8 @@ read_tabular <- function(path, columns = NULL, n_max = Inf, ...) {
   rlang::check_dots_empty()
   assert_file_exists(path)
   path <- as.character(fs::path_abs(path))
-  ext <- tolower(fs::path_ext(sub("\\.(gz|zst|bz2)$", "", path)))
+  assert_complete_file(path)
+  ext <- tolower(fs::path_ext(sub("\\.(b?gz|zst)$", "", path)))
   con <- duckdb_connect()
   reader <- switch(
     ext,
@@ -522,8 +570,9 @@ read_tabular <- function(path, columns = NULL, n_max = Inf, ...) {
     sf = ", delim = '\t'",
     ""
   )
+  file <- if (ext == "parquet") duckdb_file(path) else duckdb_text_file(path)
   sql <- glue::glue_sql(
-    "SELECT {cols*} FROM {DBI::SQL(reader)}({path}{DBI::SQL(delim_sql)}){limit_sql}",
+    "SELECT {cols*} FROM {DBI::SQL(reader)}({file}{DBI::SQL(delim_sql)}){limit_sql}",
     cols = select_cols_sql(con, columns),
     limit_sql = limit_sql(con, n_max),
     .con = con
@@ -555,14 +604,101 @@ write_parquet <- function(
   x[] <- lapply(x, function(col) if (is.factor(col)) as.character(col) else col)
   fs::dir_create(fs::path_dir(path))
   path <- as.character(fs::path_abs(path))
+  if (dir.exists(path)) {
+    cli::cli_abort(
+      message = c(x = "{.arg path} is a directory: {.path {path}}."),
+      class = "isoformic_path_is_directory"
+    )
+  }
+  # A file that is renamed over a link replaces the link, not what is behind it
+  file <- real_path(path)
+  part <- unfinished_path(file)
+  on.exit(if (fs::file_exists(part)) fs::file_delete(part), add = TRUE)
   con <- duckdb_connect()
   duckdb::duckdb_register(con, "isoformic_write_tbl", x)
   sql <- glue::glue_sql(
-    "COPY isoformic_write_tbl TO {path} (FORMAT parquet, COMPRESSION {DBI::SQL(compression)})",
+    "COPY isoformic_write_tbl TO {part} (FORMAT parquet, COMPRESSION {DBI::SQL(compression)})",
     .con = con
   )
   DBI::dbExecute(con, sql)
+  fs::file_move(part, file)
   return(invisible(path))
+}
+
+#' Absolute path without `~` and symbolic links
+#'
+#' Neither the path nor what a link points to has to exist: what is made there
+#' gets the path that this returns.
+#' @keywords internal
+#' @noRd
+real_path <- function(path) {
+  path <- as.character(fs::path_tidy(fs::path_expand(path)))
+  if (!fs::is_absolute_path(path)) {
+    path <- file.path(getwd(), path)
+  }
+  rest <- character()
+  links <- 0L
+  while (!file.exists(path) && !identical(dirname(path), path)) {
+    to <- Sys.readlink(path)
+    # Links that point to each other have no end
+    if (!is.na(to) && nzchar(to) && links < 40L) {
+      links <- links + 1L
+      # A `..` in it is left to the system: if the directory of the link is
+      # behind a link too, it is not the one above it in `path`
+      path <- if (fs::is_absolute_path(to)) to else file.path(dirname(path), to)
+    } else {
+      rest <- c(basename(path), rest)
+      path <- dirname(path)
+    }
+  }
+  resolved <- as.character(fs::path_real(path))
+  if (length(rest)) {
+    resolved <- do.call(fs::path, as.list(c(resolved, rest)))
+    resolved <- as.character(fs::path_norm(resolved))
+  }
+  resolved
+}
+
+#' Delete files and directories by their names
+#'
+#' For [unlink()] a path is a pattern (`run[1]` is `run1`), and when it is not,
+#' `~` has no meaning either.
+#' @keywords internal
+#' @noRd
+delete_path <- function(path, recursive = FALSE) {
+  unlink(path.expand(path), recursive = recursive, expand = FALSE)
+}
+
+#' Path for a file or directory while it is written, next to its final place
+#'
+#' It is renamed when it is complete. A write that fails or is interrupted (a
+#' full disk) so leaves what was there, or nothing, and never something that is
+#' cut. Every call gets a path of its own, because several sessions can write
+#' the same file. What a killed session left behind is deleted after a day: a
+#' younger one can be in use.
+#' @keywords internal
+#' @noRd
+unfinished_path <- function(path) {
+  dir <- as.character(fs::path_dir(path))
+  # A file name has at most 255 bytes
+  name <- substr(fs::path_file(path), 1L, 50L)
+  prefix <- paste0(name, ".unfinished-isoformic-")
+  siblings <- list.files(dir, all.files = TRUE)
+  siblings <- siblings[is_unfinished(siblings) & startsWith(siblings, prefix)]
+  siblings <- file.path(dir, siblings)
+  old <- file.mtime(siblings) < Sys.time() - 24 * 60 * 60
+  delete_path(siblings[old %in% TRUE], recursive = TRUE)
+  as.character(fs::path(tempfile(prefix, tmpdir = dir)))
+}
+
+#' Are these names of `unfinished_path()`?
+#'
+#' They end as those of [tempfile()], and with `-rest` for the second part of a
+#' download. A name that somebody chose (`exp.unfinished-2026`) is not one.
+#' @keywords internal
+#' @noRd
+is_unfinished <- function(names) {
+  grepl("[.]unfinished-isoformic-[0-9a-f]+(-rest)?$", names)
 }
 
 #' Number of Rows in a Parquet File Without Reading It
@@ -573,7 +709,7 @@ parquet_nrow <- function(path) {
   path <- as.character(fs::path_abs(path))
   con <- duckdb_connect()
   sql <- glue::glue_sql(
-    "SELECT count(*) AS n FROM read_parquet({path})",
+    "SELECT count(*) AS n FROM read_parquet({duckdb_file(path)})",
     .con = con
   )
   return(as.integer(DBI::dbGetQuery(con, sql)$n))
@@ -632,7 +768,7 @@ read_parquet_matching <- function(path, columns = NULL, key, values) {
   ))
   sql <- glue::glue_sql(
     "SELECT {cols}, t.file_row_number AS isoformic_file_row
-     FROM read_parquet({path}, file_row_number = true) t
+     FROM read_parquet({duckdb_file(path)}, file_row_number = true) t
      SEMI JOIN isoformic_wanted_keys w ON {on}",
     .con = con
   )
@@ -674,6 +810,7 @@ read_delimited <- function(
 ) {
   assert_file_exists(path)
   path <- as.character(fs::path_abs(path))
+  assert_complete_file(path)
   con <- duckdb_connect(envir = envir)
   nulls <- paste0(
     "[",
@@ -686,7 +823,7 @@ read_delimited <- function(
     "]"
   )
   sql <- glue::glue_sql(
-    "SELECT * FROM read_csv({path}, delim = {delim}, quote = '', header = true, ",
+    "SELECT * FROM read_csv({duckdb_text_file(path)}, delim = {delim}, quote = '', header = true, ",
     "nullstr = {DBI::SQL(nulls)}, sample_size = -1)",
     .con = con
   )

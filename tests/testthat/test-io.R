@@ -14,7 +14,7 @@ testthat::test_that("write_isoformic can overwrite the directory it was read fro
   back <- read_isoformic(out)
   testthat::expect_identical(dim(back), dim(iso))
   testthat::expect_true(fs::dir_exists(fs::path(out, "annotation")))
-  testthat::expect_length(fs::dir_ls(dir, glob = "*.writing-*"), 0L)
+  testthat::expect_length(fs::dir_ls(dir), 1L)
 })
 
 testthat::test_that("write_isoformic refuses to delete other directories", {
@@ -335,4 +335,529 @@ testthat::test_that("print shows data_path relative to the working directory", {
     paste0("on disk    : ", iso@data_path),
     fixed = TRUE
   )
+})
+
+testthat::test_that("factor levels and the order of the assays are kept on disk", {
+  iso <- mini_experiment()
+  table <- col_data(iso)
+  # The reference of the contrasts is not the group of the first sample
+  table$condition <- factor(table$condition, levels = c("b", "a", "none"))
+  table$dose <- factor(
+    c("low", "high", NA, "low"),
+    levels = c("low", "high"),
+    ordered = TRUE
+  )
+  col_data(iso) <- table
+  iso@assays <- list(tpm = mini_assay(), counts = mini_assay() * 2)
+  iso@gene_assays <- list(
+    z = rowsum(mini_assay(), c("gene1", "gene1", "gene2")),
+    a = rowsum(mini_assay(), c("gene1", "gene1", "gene2"))
+  )
+  iso@gsea <- list(
+    second = data.frame(pathway = "p"),
+    first = data.frame(pathway = "q")
+  )
+  path <- fs::path(withr::local_tempdir(), "exp")
+  suppressMessages(write_isoformic(iso, path))
+  back <- read_isoformic(path)
+  testthat::expect_identical(col_data(back), col_data(iso))
+  testthat::expect_identical(assay_names(back), c("tpm", "counts"))
+  testthat::expect_identical(tx_assay(back), tx_assay(iso))
+  testthat::expect_named(back@gene_assays, c("z", "a"))
+  testthat::expect_named(back@gsea, c("second", "first"))
+
+  # Values that are not levels, in a file edited by hand, are kept
+  file <- fs::path(path, "col_data.parquet")
+  edited <- read_parquet(file)
+  edited$condition[[1L]] <- "c"
+  write_parquet(edited, file)
+  testthat::expect_identical(
+    col_data(read_isoformic(path))$condition,
+    edited$condition
+  )
+
+  # A directory written by an earlier version has neither
+  fs::file_delete(fs::path(path, "col_data_levels.parquet"))
+  info <- read_parquet(fs::path(path, "experiment.parquet"))
+  write_parquet(
+    info[!grepl("_[0-9]+$", info$key), ],
+    fs::path(path, "experiment.parquet")
+  )
+  old <- read_isoformic(path)
+  testthat::expect_type(col_data(old)$condition, "character")
+  testthat::expect_identical(assay_names(old), c("counts", "tpm"))
+})
+
+testthat::test_that("an experiment is not lost when its path is a link or is spelled in another way", {
+  testthat::skip_on_os("windows")
+  root <- withr::local_tempdir()
+  real <- as.character(fs::path(root, "run_1"))
+  link <- as.character(fs::path(root, "latest"))
+  iso <- mini_experiment()
+  suppressMessages(write_isoformic(iso, real, copy_annotation = TRUE))
+  fs::link_create(real, link)
+  note <- function(path) read_isoformic(path)@metadata$note
+
+  # Read through the link and saved back
+  again <- read_isoformic(link)
+  again@metadata$note <- "through the link"
+  again <- suppressMessages(write_isoformic(again, overwrite = TRUE))
+  testthat::expect_true(unname(fs::is_link(link)))
+  testthat::expect_identical(again@data_path, link)
+  testthat::expect_identical(note(real), "through the link")
+  testthat::expect_identical(note(link), "through the link")
+
+  # Read through the link and saved to the directory: the annotation inside it
+  # is the only copy
+  again@metadata$note <- "to the directory"
+  suppressMessages(write_isoformic(again, real, overwrite = TRUE))
+  testthat::expect_identical(note(real), "to the directory")
+  testthat::expect_true(is_annotation_dir(fs::path(real, "annotation")))
+
+  # The same through the home directory
+  withr::local_envvar(HOME = root)
+  home <- read_isoformic("~/run_1")
+  home@metadata$note <- "home"
+  suppressMessages(write_isoformic(home, real, overwrite = TRUE))
+  testthat::expect_identical(note(real), "home")
+  testthat::expect_true(is_annotation_dir(fs::path(real, "annotation")))
+  testthat::expect_setequal(as.character(fs::dir_ls(root)), c(real, link))
+})
+
+testthat::test_that("the old experiment stays when the new one cannot be put in its place", {
+  path <- as.character(fs::path(withr::local_tempdir(), "exp"))
+  iso <- mini_experiment()
+  iso@metadata$note <- "old"
+  suppressMessages(write_isoformic(iso, path))
+  move <- move_directory
+  testthat::local_mocked_bindings(
+    move_directory = function(from, to) {
+      if (grepl("exp[.]unfinished-[^/]*$", from)) {
+        stop("cannot move", call. = FALSE)
+      }
+      move(from, to)
+    }
+  )
+  iso@metadata$note <- "new"
+  testthat::expect_error(
+    suppressMessages(write_isoformic(iso, path, overwrite = TRUE)),
+    "cannot move"
+  )
+  testthat::expect_identical(read_isoformic(path)@metadata$note, "old")
+  testthat::expect_length(fs::dir_ls(fs::path_dir(path)), 1L)
+})
+
+testthat::test_that("the old directory is never taken for an unfinished one", {
+  path <- as.character(fs::path(withr::local_tempdir(), "exp"))
+  fs::dir_create(path)
+  seen <- new.env(parent = emptyenv())
+  rename <- rename_directory
+  testthat::local_mocked_bindings(
+    rename_directory = function(from, to) {
+      seen$moved <- c(seen$moved, to)
+      rename(from, to)
+    }
+  )
+  replace_directory(path, function(dir) NULL)
+  testthat::expect_match(seen$moved[[1L]], "exp[.]replaced-")
+  testthat::expect_no_match(seen$moved[[1L]], "unfinished", fixed = TRUE)
+  testthat::expect_identical(seen$moved[[2L]], path)
+})
+
+testthat::test_that("an experiment that another session wrote in the meantime is kept", {
+  path <- as.character(fs::path(withr::local_tempdir(), "exp"))
+  iso <- mini_experiment()
+  iso@metadata$note <- "slow"
+  write <- write_experiment_files
+  # The other session writes while the files of this one are written
+  testthat::local_mocked_bindings(
+    write_experiment_files = function(self, dir, annot_path) {
+      if (identical(self@metadata$note, "slow")) {
+        other <- self
+        other@metadata$note <- "fast"
+        suppressMessages(write_isoformic(other, path, copy_annotation = TRUE))
+      }
+      write(self, dir, annot_path)
+    }
+  )
+  testthat::expect_error(
+    suppressMessages(write_isoformic(iso, path)),
+    class = "isoformic_dir_exists"
+  )
+  testthat::expect_identical(read_isoformic(path)@metadata$note, "fast")
+  testthat::expect_length(fs::dir_ls(fs::path_dir(path)), 1L)
+  # A directory is never moved into another one
+  from <- fs::dir_create(fs::path(fs::path_dir(path), "from"))
+  testthat::expect_error(
+    move_directory(from, path),
+    class = "isoformic_directory_not_moved"
+  )
+  testthat::expect_true(unname(fs::dir_exists(from)))
+})
+
+testthat::test_that("assays and results with any name come back", {
+  iso <- mini_experiment()
+  name <- c("TPM/all", "TPM.", "TPM", "tpm", ".hidden", "50%", "a b", "x:y")
+  name <- c(name, "x*[1]", "NES..KO.")
+  iso@assays <- stats::setNames(
+    lapply(seq_along(name), function(i) mini_assay() * i),
+    name
+  )
+  iso@gsea <- list(
+    `KO/WT` = data.frame(pathway = "p"),
+    `.tmp` = data.frame(pathway = "q")
+  )
+  path <- fs::path(withr::local_tempdir(), "exp")
+  suppressMessages(write_isoformic(iso, path))
+  back <- read_isoformic(path)
+  testthat::expect_identical(back@assays, iso@assays)
+  testthat::expect_named(back@gsea, c("KO/WT", ".tmp"))
+  testthat::expect_identical(back@gsea[["KO/WT"]]$pathway, "p")
+  # Also without a name
+  iso@gsea <- unname(iso@gsea)
+  suppressMessages(write_isoformic(iso, path, overwrite = TRUE))
+  testthat::expect_identical(
+    lapply(unname(read_isoformic(path)@gsea), function(x) x$pathway),
+    list("p", "q")
+  )
+  # One file for each of them also where case does not count, and usual names
+  # are the names of the files
+  files <- as.character(fs::path_file(fs::dir_ls(fs::path(path, "assays"))))
+  testthat::expect_length(unique(tolower(files)), length(name))
+  testthat::expect_true(all(c("TPM.parquet", "a b.parquet") %in% files))
+  testthat::expect_identical(
+    list_file_names(c("counts", "", "KO/WT", "Counts", ".x")),
+    c("counts", "%", "KO%2FWT", "Counts%4", "%2Ex")
+  )
+  # Names of devices on Windows, also with an extension
+  testthat::expect_identical(
+    list_file_names(c("CON", "aux.1", "control", "com10")),
+    c("%43ON", "%61ux.1", "control", "com10")
+  )
+})
+
+testthat::test_that("the files of an earlier version get all their names back", {
+  iso <- mini_experiment()
+  path <- withr::local_tempdir()
+  suppressMessages(write_isoformic(iso, path, overwrite = TRUE))
+  info <- kv_to_list(read_parquet(fs::path(path, "experiment.parquet")))
+  info <- info[!grepl("^(assay|gene_assay|gsea)_", names(info))]
+  write_parquet(list_to_kv(info), fs::path(path, "experiment.parquet"))
+  # It wrote the names as they are: in directories, and hidden
+  write_parquet(data.frame(a = 1), fs::path(path, "gsea", "KO/WT.parquet"))
+  write_parquet(data.frame(a = 2), fs::path(path, "gsea", ".raw.parquet"))
+  write_parquet(data.frame(a = 3), fs::path(path, "gsea", "up..parquet"))
+  assay <- as.character(fs::path(path, "assays", "counts.parquet"))
+  fs::dir_create(fs::path(path, "assays", "TPM"))
+  fs::file_copy(assay, fs::path(path, "assays", "TPM", "all.parquet"))
+  fs::file_copy(assay, fs::path(path, "assays", ".log.parquet"))
+  # macOS writes these next to each file on the disks of other systems
+  writeLines("Mac OS X", fs::path(path, "gsea", "._up..parquet"))
+  writeLines("Mac OS X", fs::path(path, "assays", "._counts.parquet"))
+  for (i in 1:2) {
+    back <- suppressMessages(read_isoformic(path))
+    testthat::expect_setequal(names(back@gsea), c("KO/WT", ".raw", "up."))
+    testthat::expect_identical(back@gsea[["KO/WT"]]$a, 1)
+    testthat::expect_identical(back@gsea[["up."]]$a, 3)
+    # Those that were not found come last: the default is the same
+    testthat::expect_named(
+      back@assays,
+      c("abundance", "counts", ".log", "TPM/all")
+    )
+    suppressMessages(write_isoformic(back, path, overwrite = TRUE))
+  }
+})
+
+testthat::test_that("a directory with hidden files is not empty", {
+  path <- withr::local_tempdir()
+  writeLines("TOKEN=1", fs::path(path, ".Renviron"))
+  testthat::expect_error(
+    write_isoformic(mini_experiment(), path),
+    class = "isoformic_dir_exists"
+  )
+  testthat::expect_error(
+    write_isoformic(mini_experiment(), path, overwrite = TRUE),
+    class = "isoformic_not_experiment_dir"
+  )
+  testthat::expect_identical(
+    as.character(fs::path_file(fs::dir_ls(path, all = TRUE))),
+    ".Renviron"
+  )
+  # A file is not replaced either
+  file <- fs::path(path, ".Renviron")
+  for (overwrite in c(FALSE, TRUE)) {
+    testthat::expect_error(
+      write_isoformic(mini_experiment(), file, overwrite = overwrite),
+      class = "isoformic_not_experiment_dir"
+    )
+  }
+  testthat::expect_identical(readLines(file), "TOKEN=1")
+  # What only keeps an empty directory does not count
+  fs::file_move(file, fs::path(path, ".gitkeep"))
+  suppressMessages(write_isoformic(mini_experiment(), path))
+  testthat::expect_identical(
+    read_isoformic(path)@assays,
+    mini_experiment()@assays
+  )
+})
+
+testthat::test_that("the error about a missing annotation names its own path", {
+  iso <- mini_experiment()
+  gone <- as.character(fs::dir_copy(
+    iso@annot_path,
+    fs::path(withr::local_tempdir(), "gone")
+  ))
+  iso@annot_path <- gone
+  fs::dir_delete(gone)
+  path <- fs::path(withr::local_tempdir(), "exp")
+  err <- testthat::expect_error(
+    suppressMessages(write_isoformic(iso, path)),
+    class = "isoformic_annot_path_dont_exist"
+  )
+  testthat::expect_match(conditionMessage(err), gone, fixed = TRUE)
+  # The data are saved all the same
+  back <- read_isoformic(path, annot_path = mini_annotation())
+  testthat::expect_identical(back@assays, iso@assays)
+})
+
+testthat::test_that("an annotation anywhere inside the experiment is kept", {
+  root <- withr::local_tempdir()
+  for (place in c("annotation", "gencode", ".")) {
+    path <- as.character(fs::path(root, paste0("exp", nchar(place))))
+    iso <- mini_experiment()
+    suppressMessages(write_isoformic(iso, path))
+    inside <- as.character(fs::path_norm(fs::path(path, place)))
+    fs::dir_create(inside)
+    files <- fs::dir_ls(iso@annot_path)
+    fs::file_copy(files, inside)
+    iso <- read_isoformic(path, annot_path = inside)
+    again <- suppressMessages(write_isoformic(iso, overwrite = TRUE))
+    testthat::expect_true(is_annotation_dir(again@annot_path))
+    back <- read_isoformic(path)
+    testthat::expect_identical(
+      back@annot_data_transcripts,
+      again@annot_data_transcripts
+    )
+    testthat::expect_identical(
+      back@annot_path,
+      as.character(fs::path(path, "annotation"))
+    )
+  }
+})
+
+# A mount point at `path`: nothing is renamed into it or out of it, and with
+# `parent = FALSE` the user cannot write next to it
+local_mount_point <- function(path, parent, envir = parent.frame()) {
+  in_mount <- function(x) {
+    x <- as.character(x)
+    x == path || startsWith(x, paste0(path, "/"))
+  }
+  rename <- rename_path
+  make <- can_make
+  testthat::local_mocked_bindings(
+    rename_path = function(from, to) {
+      identical(as.character(from), path) ||
+        in_mount(from) != in_mount(to) ||
+        return(rename(from, to))
+      FALSE
+    },
+    can_make = function(path) (parent || in_mount(path)) && make(path),
+    .env = envir
+  )
+}
+
+testthat::test_that("the files of a mount point are replaced", {
+  # As `write_isoformic()` sees it: temporary directories have links on macOS
+  root <- as.character(fs::path_real(withr::local_tempdir()))
+  path <- as.character(fs::path(root, "exp"))
+  content <- function(dir) {
+    as.character(fs::path_file(fs::dir_ls(dir, all = TRUE)))
+  }
+  for (parent in c(TRUE, FALSE)) {
+    local_mount_point(path, parent)
+    # An empty directory, and one with an older experiment in it
+    fs::dir_create(path)
+    for (note in c("first", "second")) {
+      iso <- mini_experiment()
+      iso@metadata$note <- note
+      suppressMessages(write_isoformic(
+        iso,
+        path,
+        overwrite = note == "second",
+        copy_annotation = TRUE
+      ))
+      back <- read_isoformic(path)
+      testthat::expect_identical(back@metadata$note, note)
+      testthat::expect_identical(back@assays, iso@assays)
+      testthat::expect_true(is_annotation_dir(back@annot_path))
+      testthat::expect_identical(content(root), "exp")
+      testthat::expect_length(grep("isoformic|hidden", content(path)), 0L)
+      writeLines("x", fs::path(path, ".hidden"))
+    }
+    # Not without being asked to, and not when it is something else
+    testthat::expect_error(
+      write_isoformic(iso, path),
+      class = "isoformic_dir_exists"
+    )
+    fs::file_delete(fs::path(path, "experiment.parquet"))
+    testthat::expect_error(
+      write_isoformic(iso, path, overwrite = TRUE),
+      class = "isoformic_not_experiment_dir"
+    )
+    testthat::expect_true(fs::file_exists(fs::path(path, ".hidden")))
+    fs::dir_delete(path)
+  }
+})
+
+testthat::test_that("a failure on a mount point leaves an experiment", {
+  root <- as.character(fs::path_real(withr::local_tempdir()))
+  old <- mini_experiment()
+  old@metadata$note <- "old"
+  new <- mini_experiment()
+  new@metadata$note <- "new"
+  no_space <- function(...) stop("no space left", call. = FALSE)
+  put <- put_entry
+  for (parent in c(TRUE, FALSE)) {
+    path <- as.character(fs::path(root, paste0("exp-", parent)))
+    suppressMessages(write_isoformic(old, path))
+    local_mount_point(path, parent)
+    write_new <- function(...) {
+      suppressMessages(write_isoformic(new, path, overwrite = TRUE, ...))
+    }
+    # The old files are there until all the new ones are
+    testthat::with_mocked_bindings(
+      testthat::expect_error(write_new(), "no space left"),
+      copy_directory = no_space,
+      write_parquet = if (parent) write_parquet else no_space
+    )
+    testthat::expect_identical(read_isoformic(path)@metadata$note, "old")
+    testthat::expect_length(fs::dir_ls(root, all = TRUE), 1L)
+    testthat::expect_length(
+      fs::dir_ls(path, all = TRUE, regexp = "[.]isoformic"),
+      0L
+    )
+
+    # Then the new ones are kept, and the error says where
+    seen <- new.env(parent = emptyenv())
+    seen$n <- 0L
+    err <- testthat::with_mocked_bindings(
+      testthat::expect_error(
+        write_new(copy_annotation = TRUE),
+        class = "isoformic_directory_not_replaced"
+      ),
+      put_entry = function(from, to) {
+        seen$n <- seen$n + 1L
+        if (seen$n == 3L) no_space() else put(from, to)
+      }
+    )
+    # It is not an experiment without all its files
+    testthat::expect_false(
+      fs::file_exists(fs::path(path, "experiment.parquet"))
+    )
+    kept <- fs::dir_ls(path, all = TRUE, regexp = "[.]isoformic[.]new-")
+    testthat::expect_length(kept, 1L)
+    testthat::expect_match(
+      gsub("\\s", "", conditionMessage(err)),
+      as.character(fs::path_file(kept)),
+      fixed = TRUE
+    )
+    fs::file_move(fs::dir_ls(path), kept)
+    testthat::expect_identical(read_isoformic(kept)@metadata$note, "new")
+    fs::dir_delete(path)
+  }
+})
+
+testthat::test_that("a directory behind a link in the old experiment is not touched", {
+  testthat::skip_on_os("windows")
+  root <- as.character(fs::path_real(withr::local_tempdir()))
+  shared <- as.character(fs::path(root, "shared"))
+  fs::dir_copy(mini_annotation(), shared)
+  files <- fs::dir_ls(shared)
+  reads <- as.character(fs::dir_create(fs::path(root, "reads")))
+  writeLines("ACGT", fs::path(reads, "run1.fq"))
+  for (where in c("directory", "mount point")) {
+    path <- as.character(fs::path(root, where))
+    iso <- mini_experiment()
+    suppressMessages(write_isoformic(iso, path))
+    fs::link_create(shared, fs::path(path, "annotation"))
+    fs::link_create(reads, fs::path(path, "raw"))
+    fs::link_create("nothing", fs::path(path, "broken"))
+    if (where == "mount point") {
+      local_mount_point(path, parent = TRUE)
+    }
+    iso <- read_isoformic(path, annot_path = fs::path(path, "annotation"))
+    suppressMessages(write_isoformic(iso, path, overwrite = TRUE))
+    testthat::expect_identical(fs::dir_ls(shared), files)
+    testthat::expect_true(fs::file_exists(fs::path(reads, "run1.fq")))
+    testthat::expect_true(is_annotation_dir(read_isoformic(path)@annot_path))
+  }
+})
+
+testthat::test_that("an annotation is copied with the files behind its links", {
+  testthat::skip_on_os("windows")
+  root <- withr::local_tempdir()
+  fs::dir_create(fs::path(root, c("parts", "annot")))
+  files <- fs::dir_ls(mini_annotation())
+  fs::file_copy(files, fs::path(root, "parts"))
+  fs::link_create(
+    fs::path("..", "parts", fs::path_file(files)),
+    fs::path(root, "annot", fs::path_file(files))
+  )
+  fs::link_create("nothing", fs::path(root, "annot", "broken"))
+  iso <- mini_experiment()
+  iso@annot_path <- as.character(fs::path(root, "annot"))
+  path <- fs::path(root, "deep", "er", "exp")
+  suppressMessages(write_isoformic(iso, path, copy_annotation = TRUE))
+  fs::dir_delete(fs::path(root, c("annot", "parts")))
+  copied <- fs::dir_ls(fs::path(path, "annotation"))
+  testthat::expect_setequal(fs::path_file(copied), fs::path_file(files))
+  testthat::expect_false(any(fs::is_link(copied)))
+  testthat::expect_identical(read_isoformic(path)@assays, iso@assays)
+})
+
+testthat::test_that("a directory that cannot be listed is not taken for an empty one", {
+  testthat::skip_on_os("windows")
+  path <- as.character(fs::path(withr::local_tempdir(), "exp"))
+  suppressMessages(write_isoformic(mini_experiment(), path))
+  fs::file_chmod(path, "000")
+  withr::defer(fs::file_chmod(path, "700"))
+  testthat::skip_if(file.access(path, 4L) == 0L, "The user can read it")
+  for (overwrite in c(FALSE, TRUE)) {
+    testthat::expect_error(
+      suppressMessages(write_isoformic(
+        mini_experiment(),
+        path,
+        overwrite = overwrite
+      )),
+      "permission denied"
+    )
+  }
+  testthat::expect_length(fs::dir_ls(fs::path_dir(path), all = TRUE), 1L)
+})
+
+testthat::test_that("a link to an experiment that does not exist yet is followed", {
+  testthat::skip_on_os("windows")
+  root <- withr::local_tempdir()
+  fs::dir_create(fs::path(root, c("big", "here")))
+  link <- fs::path(root, "here", "exp")
+  # Relative to the directory of the link
+  fs::link_create("../big/exp", link)
+  for (i in 1:2) {
+    suppressMessages(write_isoformic(
+      mini_experiment(),
+      link,
+      overwrite = i == 2
+    ))
+    testthat::expect_true(fs::is_link(link))
+    testthat::expect_true(fs::file_exists(
+      fs::path(root, "big", "exp", "experiment.parquet")
+    ))
+    testthat::expect_identical(
+      as.character(fs::path_file(fs::dir_ls(
+        fs::path(root, "big"),
+        all = TRUE
+      ))),
+      "exp"
+    )
+  }
 })

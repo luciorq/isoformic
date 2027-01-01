@@ -194,7 +194,7 @@ write_parquet(
 meta_all <- read_parquet(fs::path(annot_dir, "annot_metadata.parquet"))
 meta_all$value[meta_all$key == "annot_name"] <- "gencode_v50_knockdown_subset"
 write_parquet(
-  meta_all[!meta_all$key %in% c("source_path", "created_at"), ],
+  meta_all[!meta_all$key %in% c("source_path", "source_time", "created_at"), ],
   fs::path(annot_out, "annot_metadata.parquet")
 )
 seq_all <- read_parquet(fs::path(annot_dir, "annot_seq_regions.parquet"))

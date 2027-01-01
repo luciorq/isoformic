@@ -307,7 +307,10 @@ S7::method(transcript_productivity, IsoformicExperiment) <- function(
   signature <- paste(
     annot_full_signature(self),
     if (with_sequence) {
-      annot_signature(self@annot_path, "sequences")
+      paste(
+        annot_signature(self@annot_path, "sequences"),
+        coding_model_signature()
+      )
     } else {
       "noseq"
     },
@@ -806,7 +809,7 @@ S7::method(productive_fraction, IsoformicExperiment) <- function(
   if (!is.null(expressed)) {
     coding <- coding & pm$gene_ids %in% expressed
   }
-  if (!is.null(gene_name) && !isTRUE(as_matrix)) {
+  if (!is.null(gene_name)) {
     coding <- coding & pm$gene_ids %in% gene_ids_named(self, gene_name)
   }
   tx_mat <- pm$tx_mat[coding, grp$samples, drop = FALSE]
@@ -1158,7 +1161,7 @@ gene_ids_named <- function(self, gene_name) {
   genes <- self@annot_data_genes
   unique(c(
     genes$gene_id[genes$gene_name %in% gene_name],
-    gene_name[gene_name %in% genes$gene_id]
+    genes$gene_id[genes$gene_id %in% gene_name]
   ))
 }
 

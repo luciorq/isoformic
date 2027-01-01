@@ -568,7 +568,19 @@ wait_for_file <- function(path, seconds = 120) {
   FALSE
 }
 
-pid_alive <- function(pid) isTRUE(tools::pskill(pid, 0L))
+# A process that ended keeps its number until its parent collects it, which
+# nobody does in a container without an init process: its state is then "Z"
+pid_alive <- function(pid) {
+  if (!isTRUE(tools::pskill(pid, 0L))) {
+    return(FALSE)
+  }
+  stat <- tryCatch(
+    readLines(file.path("/proc", pid, "stat"), n = 1L, warn = FALSE),
+    error = function(cnd) "",
+    warning = function(cnd) ""
+  )
+  !grepl("[)] Z ", stat)
+}
 
 # Waits up to `seconds` for every process of `pids` to end
 processes_end <- function(pids, seconds = 20) {

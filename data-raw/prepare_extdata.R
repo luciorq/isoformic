@@ -81,7 +81,7 @@ write_annotation_subset <- function(dir, tx_ids, name) {
   meta <- meta_all
   meta$value[meta$key == "annot_name"] <- name
   write_parquet(
-    meta[!meta$key %in% c("source_path", "created_at"), ],
+    meta[!meta$key %in% c("source_path", "source_time", "created_at"), ],
     fs::path(dir, "annot_metadata.parquet")
   )
   write_parquet(

@@ -241,6 +241,14 @@ testthat::test_that("apa_usage quantifies distal usage and 3' UTR length per gen
   floored <- apa_usage(iso, min_expr = 3, as_matrix = TRUE)
   testthat::expect_equal(unname(floored["gA", "s1"]), 15 / 19)
   testthat::expect_identical(apa_usage(iso, gene_name = "GENEB")$gene_id, "gB")
+  testthat::expect_identical(
+    apa_usage(iso, gene_name = "GENEB", as_matrix = TRUE),
+    mat["gB", , drop = FALSE]
+  )
+  testthat::expect_identical(
+    dim(apa_usage(iso, gene_name = "none", as_matrix = TRUE)),
+    c(0L, ncol(mat))
+  )
 })
 
 testthat::test_that("test_apa tests the shift in distal usage between groups", {

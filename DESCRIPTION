@@ -52,7 +52,6 @@ Suggests:
     apeglm,
     BiocParallel,
     condathis,
-    curl,
     DESeq2,
     DEXSeq,
     edgeR,

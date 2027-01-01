@@ -170,6 +170,14 @@ S7::method(test_usage, IsoformicExperiment) <- function(
   )
   counts <- counts[, setup$keep, drop = FALSE]
   groups <- setup$groups
+  if (ncol(counts) <= nlevels(groups)) {
+    cli::cli_abort(
+      message = c(
+        x = "The test needs replicates: no level of {.arg group} has two samples."
+      ),
+      class = "isoformic_no_replicates"
+    )
+  }
   omnibus <- identical(contrasts, "omnibus")
   contrasts <- resolve_contrasts(
     if (omnibus) NULL else contrasts,

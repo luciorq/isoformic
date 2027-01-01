@@ -1,11 +1,12 @@
 #' Options and environment variables used by isoformic
 #'
 #' @description
-#' isoformic has five package options, `isoformic.duckdb_memory_limit`,
+#' isoformic has six package options, `isoformic.duckdb_memory_limit`,
 #' `isoformic.duckdb_threads`, `isoformic.frozen_mirrors`,
-#' `isoformic.orf_cache` and `isoformic.workers`, and is otherwise
-#' configured through base R options, the environment variables that locate
-#' the user cache and the settings of the packages it builds on.
+#' `isoformic.orf_cache`, `isoformic.reference_mirrors` and
+#' `isoformic.workers`, and is otherwise configured through base R options, the
+#' environment variables that locate the user cache and the settings of the
+#' packages it builds on.
 #' This page lists every setting the package reads or is affected by, what
 #' it changes and where it is used. Settings are read at call time, so they
 #' can be changed with [options()] / [Sys.setenv()] in a session, scoped
@@ -36,22 +37,30 @@
 #'     database file that is already open in the session (by a connection
 #'     that is still open) is shared and keeps the settings it was opened
 #'     with.}
-#'   \item{`isoformic.frozen_mirrors`}{Character vector of base URLs tried
-#'     first by [fetch_frozen_data()] (and every function that loads a frozen
-#'     dataset, such as [add_appris()] or `polya_sites(polya_atlas =
-#'     "polyasite")`) before the `frozen-data` GitHub release and the Zenodo
-#'     record returned by [frozen_mirrors()]. Each URL is joined with the file
-#'     name of the dataset, for example
+#'   \item{`isoformic.frozen_mirrors`}{Character vector of base URLs and
+#'     directories tried first by [fetch_frozen_data()] (and every function that
+#'     loads a frozen dataset, such as [add_appris()] or
+#'     `polya_sites(polya_atlas = "polyasite")`) before the `frozen-data` GitHub
+#'     release and the Zenodo record returned by [frozen_mirrors()]. Each one is
+#'     joined with the file name of the dataset, for example
 #'     `options(isoformic.frozen_mirrors =
 #'     "https://zenodo.org/records/<id>/files/")` pins an analysis to one
-#'     Zenodo deposit, and `"file:///data/isoformic-frozen/"` serves the
-#'     files from a local or institutional mirror. The MD5 recorded in
+#'     Zenodo deposit, and `"/data/isoformic-frozen"` serves the files from a
+#'     shared folder. The MD5 recorded in
 #'     [frozen_datasets()] is verified whatever the mirror. Default: unset
 #'     (no extra mirror).}
 #'   \item{`isoformic.orf_cache`}{`FALSE` stops [transcript_orfs()] from
 #'     reading and writing `annot_data_orfs.parquet`, the table of the ORFs
 #'     computed so far that it keeps in the annotation directory. The ORFs
 #'     are then computed in every session. Default: unset (`TRUE`).}
+#'   \item{`isoformic.reference_mirrors`}{Character vector of directories and
+#'     base URLs where [download_reference()], [download_reference_url()],
+#'     [download_hprc_annotation()] and [download_fantom_cat_tables()] look for
+#'     a file, by the name that it is saved with, before they ask the server of
+#'     its provider. A file in a directory is used where it is, so a shared
+#'     folder serves the nodes of a cluster that have no internet access; one
+#'     from a URL is downloaded to `output_path`. Default: unset (only the
+#'     provider is asked).}
 #'   \item{`isoformic.workers`}{Default of the `workers` argument of
 #'     [run_enrichment()], [run_productivity_enrichment()] and
 #'     [run_apa_enrichment()]: the number of `mirai` daemons that run their
@@ -65,18 +74,21 @@
 #'
 #' @section Base R options:
 #' \describe{
-#'   \item{`timeout`}{Timeout in seconds of [utils::download.file()] and
-#'     [url()] connections. [download_reference()], [download_reference_url()],
+#'   \item{`timeout`}{Time limit in seconds of [utils::download.file()].
+#'     [download_reference()], [download_reference_url()],
 #'     [download_hprc_annotation()], [download_fantom_cat_tables()],
-#'     [fetch_frozen_data()] and the builders in [build_frozen_data] raise
-#'     it, for the duration of the download only, to at least the
-#'     `timeout_limit` of the call (3600 seconds by default, large reference
-#'     files are several gigabytes) and never lower it. Set a larger value
-#'     for slow connections.}
+#'     [fetch_frozen_data()] and the builders in [build_frozen_data] use it for
+#'     a download when it is larger than the `timeout_limit` of the call (3600
+#'     seconds by default, large reference files are several gigabytes). Set a
+#'     larger value for slow connections. While they run they set the option
+#'     for each request: where the server can send parts of a file, every
+#'     connection has half a minute, and a directory is listed in one minute.}
 #'   \item{`download.file.method`, `download.file.extra`}{Define what the
 #'     `method = "auto"` default of the download functions resolves to and
 #'     the extra command line flags of the `"wget"` and `"curl"` methods.
-#'     Pass `method` explicitly to override them for one call.}
+#'     The flags come after those of the package (fail on an error page,
+#'     follow redirects, time limits), so they replace them. Pass `method`
+#'     explicitly to override the method for one call.}
 #'   \item{`rlang_interactive`}{Overrides [interactive()] for
 #'     `rlang::is_interactive()`. In a non-interactive session the download
 #'     progress is silenced (`quiet = TRUE` in [utils::download.file()]) and
@@ -113,11 +125,11 @@
 #'     uses when `R_USER_CACHE_DIR` is unset.}
 #'   \item{`HOME`, `USERPROFILE`}{Define the `~` that the defaults above and
 #'     [fs::path_home()] expand to.}
-#'   \item{`http_proxy`, `https_proxy`, `ftp_proxy`, `no_proxy`}{Proxy
-#'     settings honoured by [utils::download.file()] and [url()] (`libcurl`
-#'     and `internal` methods) and therefore by every download in the
-#'     package, including the connectivity check `curl::has_internet()`
-#'     that the download functions run first when `curl` is installed.}
+#'   \item{`http_proxy`, `https_proxy`, `all_proxy`, `ftp_proxy`,
+#'     `no_proxy`}{Proxy settings honoured by [utils::download.file()] and
+#'     [url()] (`libcurl` and `internal` methods) and therefore by every
+#'     download in the package. No other server is asked, not even to find out
+#'     whether there is a connection.}
 #'   \item{`CURL_CA_BUNDLE`, `SSL_CERT_FILE`}{Certificate bundle used by the
 #'     `libcurl` download method, needed behind TLS-intercepting proxies.}
 #'   \item{`SLURM_CPUS_PER_TASK`, `SLURM_MEM_PER_NODE`,
@@ -195,9 +207,11 @@
 #' \describe{
 #'   \item{`ISOFORMIC_FULL`}{`"true"` runs the tests and articles that
 #'     download references or run external tools (`just test-full`,
-#'     `just render-articles-full`, `just benchmark-memory`). Unset by
-#'     default: the tests, examples and site then use only the data bundled
-#'     with the package.}
+#'     `just render-articles-full`, `just benchmark-memory`). The tests then
+#'     take the references that are in the cache of the user from there (with
+#'     `isoformic.reference_mirrors`) and are skipped when a server cannot be
+#'     reached. Unset by default: the tests, examples and site then use only the
+#'     data bundled with the package.}
 #'   \item{`TESTTHAT_CPUS`}{Number of parallel testthat workers used by
 #'     `just test`; it only matters when parallel mode is on.}
 #'   \item{`TESTTHAT_PARALLEL`}{`"true"` or `"false"`; overrides
@@ -236,5 +250,5 @@
 #' @name isoformic-options
 #' @aliases isoformic_options isoformic.frozen_mirrors isoformic.orf_cache
 #' @aliases isoformic.duckdb_threads isoformic.duckdb_memory_limit
-#' @aliases isoformic.workers
+#' @aliases isoformic.workers isoformic.reference_mirrors
 NULL

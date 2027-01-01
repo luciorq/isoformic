@@ -1,7 +1,7 @@
 ---
 title: "Other annotations: T2T-CHM13, Ensembl, RefSeq, haplotypes, FANTOM CAT and long reads"
 date: 2026-10-17
-date-modified: 2026-10-17
+date-modified: 2027-01-01
 date-format: long
 author:
   - name: Lucio Rezende Queiroz
@@ -111,6 +111,21 @@ add_sqanti_classification(annot_lr, "flair_isoforms_classification.txt")
 ```
 
 Novel transcripts have no annotated CDS, so the [sequence-aware ORFs](isoformic-productivity.html) derived from the genome are what classify them as productive or not.
+
+## Without internet access
+
+A reference is downloaded once and then used from the package cache, also without a connection.
+Where the nodes of a cluster have no internet access, or where a group shares its references, put the files into a folder and name it in an option, for example in `.Rprofile`:
+
+```{r}
+#| eval: false
+options(isoformic.reference_mirrors = "/shared/references")
+gff <- download_reference(version = "50")  # /shared/references/gencode.v50.chr_patch_hapl_scaff.annotation.gff3.gz
+```
+
+The files are found by the names that `download_reference()` saves them with, and are read where they are: copy them from the package cache (`get_isoformic_cache()`) of a computer with internet access.
+A base URL works too, for example that of a copy inside an institute.
+`isoformic.frozen_mirrors` is the same option for the evidence tables of `fetch_frozen_data()`.
 
 ## Session information
 

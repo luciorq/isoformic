@@ -149,7 +149,7 @@ Izabela Mamede, Lucio R Queiroz, Carlos Mata-Machado, Júlia Teixeira Rodrigues,
 
 ## Motivation
 
-![Types of Transcripts](https://i.imgur.com/UWoAr0k.png)
+![Types of Transcripts](man/figures/transcript-types.png)
 
 Differential expression at the isoform level, rather than at the gene level, captures regulation that gene-level summaries hide: alternative splicing and alternative transcription start sites produce isoforms with distinct structures and functions, and a gene whose total expression does not change can still switch from a protein coding isoform to an unproductive one.
 `isoformic` makes those changes visible by keeping transcript types, exon structures and gene-level summaries together and by testing each transcript category on its own during functional enrichment.

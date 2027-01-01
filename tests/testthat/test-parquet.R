@@ -28,6 +28,178 @@ testthat::test_that("read_parquet supports column selection and n_max", {
   testthat::expect_equal(parquet_nrow(path), 5L)
 })
 
+testthat::test_that("write_parquet replaces a file only when the new one is complete", {
+  dir <- withr::local_tempdir()
+  path <- fs::path(dir, "x.parquet")
+  write_parquet(data.frame(a = 1:3), path)
+  write_parquet(data.frame(a = 4:5), path)
+  testthat::expect_identical(read_parquet(path)$a, 4:5)
+  testthat::expect_length(fs::dir_ls(dir, all = TRUE), 1L)
+  # A full disk: DuckDB stops with the file half written
+  testthat::local_mocked_bindings(
+    dbExecute = function(conn, statement, ...) {
+      if (grepl("^COPY", statement)) {
+        part <- regmatches(statement, regexpr("'[^']+'", statement))
+        writeLines("PAR1", gsub("'", "", part, fixed = TRUE))
+        stop("no space left", call. = FALSE)
+      }
+      0L
+    },
+    .package = "DBI"
+  )
+  testthat::expect_error(
+    write_parquet(data.frame(a = 6L), path),
+    "no space left"
+  )
+  testthat::expect_error(
+    write_parquet(data.frame(a = 6L), fs::path(dir, "new.parquet")),
+    "no space left"
+  )
+  testthat::expect_length(fs::dir_ls(dir, all = TRUE), 1L)
+  testthat::expect_identical(read_parquet(path)$a, 4:5)
+  testthat::expect_error(
+    write_parquet(data.frame(a = 1), dir),
+    class = "isoformic_path_is_directory"
+  )
+})
+
+testthat::test_that("what a killed session left behind is deleted after a day", {
+  dir <- withr::local_tempdir()
+  path <- as.character(fs::path(dir, "x.parquet"))
+  left <- paste0(path, ".unfinished-isoformic-", c("01d", "4e4", "d14"))
+  writeLines("half", left[[1L]])
+  writeLines("half", left[[2L]])
+  fs::dir_create(fs::path(left[[3L]], "nested"))
+  old <- left[c(1L, 3L)]
+  # Not every system can set the time of a directory
+  dated <- Sys.setFileTime(old, Sys.time() - 2 * 24 * 60 * 60)
+  write_parquet(data.frame(a = 1), path)
+  testthat::expect_setequal(
+    as.character(fs::dir_ls(dir)),
+    c(path, left[[2L]], old[!dated])
+  )
+  # Two calls never get the same path
+  testthat::expect_false(unfinished_path(path) == unfinished_path(path))
+  # The name is not a pattern: those of another file are not touched
+  testthat::skip_on_os("windows")
+  other <- as.character(fs::path(dir, "run1.parquet.unfinished-isoformic-1a2b"))
+  own <- as.character(fs::path(dir, "run[1].parquet.unfinished-isoformic-1a2b"))
+  # Names that somebody chose
+  draft <- paste0(
+    as.character(fs::path(dir, "run[1].parquet.unfinished-")),
+    c("draft", "20261224", "isoformic-old")
+  )
+  for (file in c(other, own, draft)) {
+    writeLines("half", file)
+    Sys.setFileTime(file, Sys.time() - 2 * 24 * 60 * 60)
+  }
+  unfinished_path(fs::path(dir, "run[1].parquet"))
+  testthat::expect_true(fs::file_exists(other))
+  testthat::expect_true(all(fs::file_exists(draft)))
+  testthat::expect_false(fs::file_exists(own))
+  # All the names that it gives are its own
+  names <- replicate(50L, unfinished_path(fs::path(dir, "x.gz")))
+  testthat::expect_true(all(is_unfinished(names)))
+  testthat::expect_true(all(is_unfinished(paste0(names, "-rest"))))
+})
+
+testthat::test_that("a file is written behind a symbolic link", {
+  testthat::skip_on_os("windows")
+  dir <- withr::local_tempdir()
+  fs::dir_create(fs::path(dir, c("big", "here")))
+  link <- fs::path(dir, "here", "x.parquet")
+  # Relative to the directory of the link, and to nothing at first
+  fs::link_create("../big/x.parquet", link)
+  for (i in 1:2) {
+    write_parquet(data.frame(a = i), link)
+    testthat::expect_true(fs::is_link(link))
+    testthat::expect_identical(
+      read_parquet(fs::path(dir, "big", "x.parquet"))$a,
+      i
+    )
+  }
+  testthat::expect_length(fs::dir_ls(dir, all = TRUE, recurse = TRUE), 4L)
+  # Links without an end are an error and not a loop
+  fs::link_create(fs::path(dir, "b"), fs::path(dir, "a"))
+  fs::link_create(fs::path(dir, "a"), fs::path(dir, "b"))
+  testthat::expect_type(real_path(fs::path(dir, "a")), "character")
+})
+
+testthat::test_that("the real path is the one of the system, also of what is not there", {
+  testthat::skip_on_os("windows")
+  root <- as.character(fs::path_real(withr::local_tempdir()))
+  at <- function(...) as.character(fs::path(root, ...))
+  fs::dir_create(at(c("space/proj", "space/runs/run_5", "home/runs/run_5")))
+  fs::link_create(at("space", "proj"), at("home", "proj"))
+  # In a directory that is behind a link, `..` is not the one above the link
+  fs::link_create("../runs/run_5", at("space", "proj", "latest"))
+  fs::link_create("../runs/run_6/", at("space", "proj", "next"))
+  fs::link_create("next", at("space", "proj", "again"))
+  # Through another link, whose parent is meant
+  fs::dir_create(at("else", "deep"))
+  fs::link_create(at("else", "deep"), at("space", "proj", "via"))
+  fs::dir_create(at("else", "run"))
+  fs::link_create("via/../run", at("space", "proj", "there"))
+  fs::link_create("via/../none", at("space", "proj", "dangling"))
+  for (from in c("home", "space")) {
+    testthat::expect_identical(
+      real_path(at(from, "proj", "latest")),
+      at("space", "runs", "run_5")
+    )
+    for (link in c("next", "again")) {
+      testthat::expect_identical(
+        real_path(at(from, "proj", link, "x.parquet")),
+        at("space", "runs", "run_6", "x.parquet")
+      )
+    }
+  }
+  testthat::expect_identical(real_path(at("home/proj/there")), at("else/run"))
+  testthat::expect_identical(
+    real_path(at("home/proj/dangling/x")),
+    at("else/none/x")
+  )
+  testthat::expect_identical(real_path(at("home/proj/")), at("space/proj"))
+  testthat::expect_identical(real_path(at("no/../such/x")), at("such/x"))
+  withr::local_dir(at("home"))
+  testthat::expect_identical(real_path("proj/new"), at("space/proj/new"))
+  testthat::expect_identical(real_path("."), at("home"))
+  testthat::expect_identical(
+    real_path("~/no such file"),
+    as.character(fs::path(fs::path_real(path.expand("~")), "no such file"))
+  )
+})
+
+testthat::test_that("a path is a name and not a pattern for DuckDB", {
+  testthat::skip_on_os("windows")
+  root <- withr::local_tempdir()
+  dirs <- c("run1", "run[1]", "run*", "r?n1", "tissue=brain", "it's")
+  for (i in seq_along(dirs)) {
+    fs::dir_create(fs::path(root, dirs[[i]]))
+    write_parquet(
+      data.frame(id = letters[1:3], value = i),
+      fs::path(root, dirs[[i]], "x.parquet")
+    )
+    for (ext in c("csv", "csv.gz", "csv.bgz")) {
+      file <- fs::path(root, dirs[[i]], "x", ext = ext)
+      con <- if (ext == "csv") file(file, "w") else gzfile(file, "w")
+      writeLines(c("id,value", paste0("a,", i)), con)
+      close(con)
+    }
+  }
+  for (i in seq_along(dirs)) {
+    file <- fs::path(root, dirs[[i]], "x.parquet")
+    testthat::expect_named(read_parquet(file), c("id", "value"))
+    testthat::expect_identical(unique(read_parquet(file)$value), i)
+    testthat::expect_identical(parquet_nrow(file), 3L)
+    some <- read_parquet_matching(file, key = "id", values = "b")
+    testthat::expect_identical(as.list(some), list(id = "b", value = i))
+    for (ext in c("csv", "csv.gz", "csv.bgz")) {
+      table <- read_tabular(fs::path(root, dirs[[i]], "x", ext = ext))
+      testthat::expect_equal(as.list(table), list(id = "a", value = i))
+    }
+  }
+})
+
 testthat::test_that("write_parquet creates parent directories and rejects non data frames", {
   dir <- withr::local_tempdir()
   path <- fs::path(dir, "nested", "deeper", "x.parquet")

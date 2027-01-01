@@ -203,7 +203,13 @@ IsoformicExperiment <- S7::new_class(
       class = S7::new_union(NULL, S7::class_data.frame),
       default = NULL,
       setter = function(self, value) {
-        attr(self, "col_data") <- standardize_col_data(value)
+        attr(self, "col_data") <- standardize_col_data(
+          value,
+          sample_ids = assay_samples(
+            prop_raw(self, "assays"),
+            prop_raw(self, "gene_assays")
+          )
+        )
         self
       }
     ),
@@ -278,10 +284,14 @@ IsoformicExperiment <- S7::new_class(
     }
     check_string(experiment_name)
     assays <- standardize_assays(assays)
+    gene_assays <- standardize_assays(gene_assays, level = "gene")
     if (is.null(col_data) && length(assays)) {
       col_data <- tibble::tibble(sample_id = colnames(assays[[1L]]))
     }
-    col_data <- standardize_col_data(col_data)
+    col_data <- standardize_col_data(
+      col_data,
+      sample_ids = assay_samples(assays, gene_assays)
+    )
     if (!is.null(annot_path)) {
       annot_path <- resolve_annot_path(annot_path)
     }
@@ -295,7 +305,7 @@ IsoformicExperiment <- S7::new_class(
       annot_path = annot_path,
       data_path = data_path,
       assays = assays,
-      gene_assays = standardize_assays(gene_assays, level = "gene"),
+      gene_assays = gene_assays,
       col_data = col_data,
       dea = dea,
       gsea = gsea,
@@ -408,10 +418,22 @@ standardize_assays <- function(assays, level = c("transcript", "gene")) {
   assays
 }
 
-#' Coerce sample metadata into a tibble with a leading `sample_id` column
+#' Samples of the assays, or else of the gene assays
 #' @keywords internal
 #' @noRd
-standardize_col_data <- function(col_data) {
+assay_samples <- function(assays, gene_assays) {
+  both <- c(assays, gene_assays)
+  if (length(both)) colnames(both[[1L]])
+}
+
+#' Coerce sample metadata into a tibble with a leading `sample_id` column
+#'
+#' Without that column, the identifiers are the row names or the first column
+#' (`ids_in_row_names()`).
+#' @param sample_ids Identifiers of the samples of the assays, when known.
+#' @keywords internal
+#' @noRd
+standardize_col_data <- function(col_data, sample_ids = NULL) {
   if (is.null(col_data)) {
     return(NULL)
   }
@@ -428,9 +450,7 @@ standardize_col_data <- function(col_data) {
     )
   }
   if (!"sample_id" %in% colnames(col_data)) {
-    has_rownames <- !is.null(rownames(col_data)) &&
-      !identical(rownames(col_data), as.character(seq_len(nrow(col_data))))
-    if (has_rownames) {
+    if (ids_in_row_names(col_data, sample_ids)) {
       col_data <- cbind(
         sample_id = rownames(col_data),
         as.data.frame(col_data, stringsAsFactors = FALSE)
@@ -460,6 +480,75 @@ standardize_col_data <- function(col_data) {
     )
   }
   dplyr::relocate(col_data, "sample_id")
+}
+
+#' Are the row names of a sample table the sample identifiers?
+#'
+#' Or else the first column. Text counts when it names as many samples of the
+#' assays as the first column. Numbers can be those of the rows, which a
+#' filter or a sort leaves, or identifiers that `read.csv(row.names = 1)` put
+#' there. They count when they name all the samples and the first column does
+#' not, or when the first column cannot be the identifiers: it has duplicates
+#' or missing values, or names no sample. When both could be the identifiers, a
+#' warning asks for a `sample_id` column.
+#' @keywords internal
+#' @noRd
+ids_in_row_names <- function(col_data, sample_ids = NULL) {
+  row_ids <- rownames(col_data)
+  if (identical(row_ids, as.character(seq_len(nrow(col_data))))) {
+    return(FALSE)
+  }
+  if (!ncol(col_data)) {
+    return(TRUE)
+  }
+  first <- as.character(col_data[[1L]])
+  could_be_ids <- !anyNA(first) && !anyDuplicated(first)
+  are_numbers <- all(grepl("^[0-9]+$", row_ids))
+  n_all <- length(sample_ids)
+  if (are_numbers && n_all == 0L) {
+    return(numbers_are_ids(col_data, could_be_ids))
+  }
+  n_rows <- sum(sample_ids %in% row_ids)
+  n_first <- if (could_be_ids) sum(sample_ids %in% first) else 0L
+  in_rows <- if (are_numbers) {
+    n_rows > 0L && (n_first == 0L || (n_rows == n_all && n_first < n_all))
+  } else {
+    n_rows >= n_first
+  }
+  if (n_rows > 0L && n_first > 0L && !identical(first, row_ids)) {
+    warn_sample_ids(paste0(
+      "The row names and the first column of the sample table both name ",
+      "samples, and disagree: the ",
+      if (in_rows) "row names are" else "first column is",
+      " used."
+    ))
+  }
+  in_rows
+}
+
+#' Are row names that are numbers the identifiers, without assays to compare?
+#'
+#' Not when every row has a text of its own in the first column.
+#' @keywords internal
+#' @noRd
+numbers_are_ids <- function(col_data, could_be_ids) {
+  first <- col_data[[1L]]
+  if (could_be_ids && (is.character(first) || is.factor(first))) {
+    return(FALSE)
+  }
+  warn_sample_ids(
+    "The row names of the sample table, which are numbers, are taken for the sample IDs."
+  )
+  TRUE
+}
+
+#' @keywords internal
+#' @noRd
+warn_sample_ids <- function(what) {
+  cli::cli_warn(
+    c("!" = what, i = "Add a {.field sample_id} column to choose."),
+    class = "isoformic_ambiguous_sample_ids"
+  )
 }
 
 # Validation ------------------------------------------------------------------
@@ -998,10 +1087,15 @@ S7::method(`[`, IsoformicExperiment) <- function(x, i, j, ..., drop = FALSE) {
     }
   }
   if (has_tables && !setequal(sample_ids, all_samples)) {
+    # The tables are of all the samples. Earlier versions did not record it
+    if (is.null(metadata$uncertainty_support_samples)) {
+      metadata$uncertainty_support_samples <- samples_key(all_samples)
+    }
     cli::cli_inform(
       message = c(
         i = "The stored uncertainty tables are not recomputed for this subset of the samples.",
-        i = "Recompute them with {.code add_uncertainty(x)} (and {.arg group}) if they must follow the subset."
+        i = "Recompute them with {.code add_uncertainty(x)} (and {.arg group}) if they must follow the subset.",
+        i = "The read support (`n_fragments` and the like) then needs {.arg paths}."
       ),
       class = "isoformic_stale_uncertainty"
     )

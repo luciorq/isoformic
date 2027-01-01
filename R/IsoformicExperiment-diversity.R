@@ -191,7 +191,7 @@ S7::method(tx_diversity, IsoformicExperiment) <- function(
   n_expressed <- rowsum(as.integer(expressed), gene_id)
   gene_expr <- rowsum(mean_expr, gene_id)
   eff <- effective_number_by_group(mean_frac, gene_id, genes)
-  dominant <- first_by_group(gene_id, mean_frac, genes)
+  dominant <- dominant_by_group(gene_id, mean_frac, genes)
   type_tbl <- type_summary_by_group(
     annot$transcript_type[expressed],
     gene_id[expressed],
@@ -243,6 +243,18 @@ first_by_group <- function(group, values, groups = sort(unique(group))) {
   ord <- order(group, -values, na.last = TRUE)
   first <- ord[!duplicated(group[ord])]
   first[match(groups, group[first])]
+}
+
+#' Index of the dominant isoform of each gene, `NA` without expression
+#'
+#' `first_by_group()` has an index for every gene, also when none of its
+#' isoforms has a share: naming that isoform would be arbitrary.
+#' @keywords internal
+#' @noRd
+dominant_by_group <- function(group, share, groups) {
+  index <- first_by_group(group, share, groups)
+  index[is.na(share[index])] <- NA_integer_
+  index
 }
 
 #' Effective number of isoforms per group: exp(Shannon entropy) of shares
@@ -356,7 +368,7 @@ S7::method(dominant_isoform, IsoformicExperiment) <- function(
     rep(genes_sorted, times = length(levels_g)),
     sep = "\r"
   )
-  dominant <- first_by_group(key, frac_long, keys_sorted)
+  dominant <- dominant_by_group(key, frac_long, keys_sorted)
   tx_idx <- ((dominant - 1L) %% n_tx) + 1L
   gene_expr <- rowsum(as.vector(group_means), key)
 
@@ -855,7 +867,7 @@ S7::method(haplotype_summary, IsoformicExperiment) <- function(
     hp <- vapply(parts, `[[`, character(1L), 2L)
     frac_within <- expr / as.vector(hap_expr)[match(key, rownames(hap_expr))]
     frac_within[!is.finite(frac_within)] <- NA_real_
-    dom <- first_by_group(key, frac_within, rownames(hap_expr))
+    dom <- dominant_by_group(key, frac_within, rownames(hap_expr))
     tibble::tibble(
       gene_key = gk,
       haplotype = hp,
@@ -901,7 +913,13 @@ S7::method(haplotype_summary, IsoformicExperiment) <- function(
     .data$haplotype
   )
   if (!is.null(gene_name)) {
-    res <- res[res$gene_name %in% gene_name | res$gene_key %in% gene_name, ]
+    # An identifier of the object names one haplotype of the gene; all of them
+    # are kept
+    keys <- c(
+      as.character(gene_name),
+      gene_key[annot$gene_id %in% gene_name]
+    )
+    res <- res[res$gene_name %in% gene_name | res$gene_key %in% keys, ]
   }
   res
 }

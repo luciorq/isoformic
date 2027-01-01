@@ -38,7 +38,7 @@ make_tx_to_gene <- function(
   }
   assert_file_exists(file_path)
   if (identical(file_type, "auto")) {
-    ext <- tolower(fs::path_ext(sub("\\.(gz|bgz|zst|bz2)$", "", file_path)))
+    ext <- tolower(fs::path_ext(sub("\\.(b?gz|zst|bz2|xz)$", "", file_path)))
     file_type <- if (ext %in% c("fa", "fasta", "fna")) {
       "fasta"
     } else {
@@ -74,12 +74,13 @@ tx_to_gene_cols <- function() {
 #' @noRd
 tx_to_gene_from_fasta <- function(file_path) {
   file_path <- as.character(fs::path_abs(file_path))
+  assert_complete_file(file_path)
   con <- duckdb_connect()
   sql <- glue::glue_sql(
     "WITH headers AS (
       SELECT substr(line, 2) AS header
       FROM read_csv(
-        {file_path},
+        {duckdb_text_file(file_path)},
         delim = '\t', header = false, auto_detect = false,
         quote = '', escape = '', columns = {{'line': 'VARCHAR'}}
       )

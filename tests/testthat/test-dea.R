@@ -128,6 +128,28 @@ testthat::test_that("join_DEG_DET and is_deg_sig keep working on loose tables", 
   flagged <- is_deg_sig(c("T1", "T3"), det_table)
   testthat::expect_equal(flagged$DEG_sig, c("YES", "NO", "YES", "NO"))
   testthat::expect_equal(flagged$transcript_name, det_table$transcript_name)
+  # By identifier, also when the table has the names
+  testthat::expect_identical(is_deg_sig(c("tx1", "tx3"), det_table), flagged)
+  testthat::expect_error(
+    is_deg_sig("tx1", det_table["log2FC"]),
+    class = "isoformic_missing_columns"
+  )
+
+  # A table without q-values gets them, over all its transcripts
+  deg_table$qvalue <- c(0.02, 0.2)
+  res <- join_DEG_DET(deg_table, det_table, use_fdr = TRUE)
+  testthat::expect_equal(res$is_de, c("yes", "no", "yes", "yes", "no"))
+  testthat::expect_equal(
+    res$qvalue,
+    c(0.02, 0.2, stats::p.adjust(det_table$pvalue, "BH")[1:3])
+  )
+  det_table$padj <- c(0.2, 0.01, 0.3, 0.001)
+  res <- join_DEG_DET(deg_table, det_table, use_fdr = TRUE)
+  testthat::expect_equal(res$is_de, c("yes", "no", "no", "yes", "no"))
+  testthat::expect_equal(
+    join_DEG_DET(deg_table, det_table)$is_de,
+    c("yes", "yes", "yes", "yes", "no")
+  )
 })
 
 testthat::test_that("de_table keeps the annotation names when the results carry their own", {

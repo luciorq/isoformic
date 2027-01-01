@@ -63,8 +63,9 @@ or \code{"refseq"}.}
 \code{":cache:"}, the package cache (see \code{\link[=get_isoformic_cache]{get_isoformic_cache()}}).}
 
 \item{timeout_limit}{Maximum time in seconds for each attempt of the
-download; a failed download is not started again after this time.
-\code{options("timeout")} is used when it is larger. Defaults to \code{3600}.}
+download (\code{wget} has no such limit); a failed download is not started
+again after this time. \code{options("timeout")} is used when it is larger.
+Defaults to \code{3600}.}
 
 \item{method}{Method used by \code{\link[utils:download.file]{utils::download.file()}}. Defaults to
 \code{"auto"}.}
@@ -95,27 +96,58 @@ mapping, gene information and CAGE cluster tables come from
 \code{\link[=download_fantom_cat_tables]{download_fantom_cat_tables()}}.
 }
 
-Instead of assuming file names, the function lists the release directory
-on the server and picks the matching file, so new releases and new genome
-patch versions (for example \code{GRCh38.p15}) work without a package update.
-Files already present in \code{output_path} are not downloaded again. When the
-request determines the file name (GENCODE annotations and transcript
-sequences, MANE with an explicit \code{version}, FANTOM CAT), a file already
-in \code{output_path} is used without contacting the server. Otherwise, when
-the directory cannot be listed (a transient server error, or no
-connection) and exactly one file in \code{output_path} matches the request,
-that file is used with a message. A connection that fails, and an answer
-of a busy server (HTTP 5xx, 408, 425 and 429), are tried again up to four
-times, after 1, 2, 4 and 8 seconds; downloads with \code{method = "wget"} or
-\code{"curl"} are not, because these programs do not tell R why they failed. A
-server that does not answer is given up after one minute, or after the
-first attempt when that takes longer. A GENCODE genome must be of the
-release's assembly, and an Ensembl \code{region = "all"} annotation must be
-the \code{chr_patch_hapl_scaff} file; requests for the current Ensembl or
-MANE release always need the listing. Any other
-file reachable by URL (for example the T2T consortium Liftoff GFF3 files)
-can be cached the same way with \code{\link[=download_reference_url]{download_reference_url()}}, and HPRC
+The names of the files are known for GENCODE, for human and mouse in Ensembl
+(with an explicit \code{version}), for the NCBI assemblies GRCh38, GRCm39 and
+T2T-CHM13, for MANE (with an explicit \code{version}) and for FANTOM CAT. Such a
+file is used when it is in \code{output_path}, without contacting the server, and
+asked for directly when it is not. An annotation in \code{output_path} that is the
+only one of its Ensembl release and species, and any file that is the only one
+of its NCBI accession, are used in the same way. For \code{region = "all"}, the
+Ensembl annotation must be the \code{chr_patch_hapl_scaff} file for that: whether a
+species has one is only in the listing.
+
+For every other file, and when there is none with the known name (a new
+genome patch, such as \code{GRCh38.p15}), the function lists the directory on the
+server and picks the matching file, so new releases work without a package
+update. When a GENCODE genome cannot be got (the server is down, or there is
+no connection) and exactly one in \code{output_path} is of the release's assembly,
+that one is used with a message. Requests for the current Ensembl or MANE
+release always need the listing.
+
+Ensembl gives its FASTA files the same name in every recent release, so they
+are saved with the release in the name
+(\code{Homo_sapiens.GRCh38.116.cdna.all.fa.gz}), as older releases have it.
+
+Only the server of the provider is contacted. To depend on it less, name
+directories and base URLs in \code{options(isoformic.reference_mirrors = )}.
+They are asked first, for a file with the name that it is saved with: one in
+a directory (a shared folder of a cluster without internet access) is used
+where it is.
+
+Any other file reachable by URL (for example the T2T consortium Liftoff GFF3
+files) can be cached the same way with \code{\link[=download_reference_url]{download_reference_url()}}, and HPRC
 per-haplotype annotations with \code{\link[=download_hprc_annotation]{download_hprc_annotation()}}.
+
+A busy server refuses connections, sometimes for most of a minute. A
+connection that fails, and the answer of a busy server (HTTP 5xx, 408, 425
+and 429), are tried again with increasing waits, for up to two minutes to
+download a file and one minute to list a directory. A server that sends
+nothing for a minute is given up. A transfer that is cut, or that goes
+silent, goes on where it ended when the server can send the rest of the
+file, and starts again when it cannot (after \code{timeout_limit} when it goes
+silent). A \code{.gz} file is read to its end after the download: one that was cut
+or damaged, and a web page in its place, are not kept.
+
+The server of EBI (GENCODE, and the Ensembl divisions without the
+vertebrates) is known to refuse https connections while it answers over http,
+so it is asked over http when https fails (not for a certificate that is not
+accepted).
+
+The programs of \code{method = "wget"} and \code{"curl"} are run once, because they do
+not tell R why they failed, and only after the directory was listed. Both
+give up a request after a minute of silence; \code{wget} then repeats it by
+itself, 20 times in all by default. Arguments in
+\code{options(download.file.extra = )} replace those of the package.
 }
 \section{Errors}{
 
@@ -128,8 +160,9 @@ matching file in \code{output_path}.
 message lists the latest available releases.
 \item \code{isoformic_download_reference_connection_error} (also of class
 \code{isoformic_download_reference_error}): the server did not answer, or
-refused to list the directory, in every attempt. Nothing is known about
-the release, so try again later.
+refused the connection, in every attempt to list the directory or to
+download the file. Nothing is known about the release, so try again
+later.
 \item \code{isoformic_download_reference_file_not_found_error}: the release exists
 but has no file of the requested type; the message lists the candidate
 files found.
@@ -145,7 +178,10 @@ provider and release as the annotation directory, so that transcript IDs
 match: GENCODE FASTA headers are \code{|}-separated (handled by
 \code{ignore_after_bar}), Ensembl \code{cdna.all} headers carry the versioned
 transcript ID first, NCBI \code{rna.fna} headers carry the RefSeq accession,
-and MANE provides both identifier spaces. For lifted annotations (T2T
+and MANE provides both identifier spaces. NCBI updates the annotation of an
+assembly without changing the names of its files: download the annotation
+and the sequences together, into a new \code{output_path} when older ones are in
+the cache. For lifted annotations (T2T
 consortium Liftoff, HPRC CAT) extract the FASTA from the assembly with
 \verb{gffread -w transcripts.fa -g assembly.fa annotation.gff3}.
 }

@@ -1,15 +1,17 @@
-# Full-data tests: real downloads and external tools. They run only with
-# `ISOFORMIC_FULL=true` (see `skip_if_not_full()` in helper-fixtures.R).
+# Full-data tests: real references and external tools. They run only with
+# `ISOFORMIC_FULL=true` (see `skip_if_not_full()` in helper-fixtures.R). What
+# the user has already is used, and a server that is needed and cannot be
+# reached skips the test.
 
 testthat::test_that("GENCODE downloads and prepares into an annotation directory", {
   skip_if_not_full()
-  testthat::skip_if_offline()
+  withr::local_options(isoformic.reference_mirrors = user_dirs$cache)
   out <- withr::local_tempdir()
   # The release the package targets (the default of download_reference())
-  gff <- download_reference(
+  gff <- skip_if_unreachable(download_reference(
     file_type = "gff",
     output_path = out
-  )
+  ))
   testthat::expect_true(fs::file_exists(gff))
   annot_dir <- suppressMessages(prepare_isoformic_annotation(
     gff,
@@ -24,11 +26,59 @@ testthat::test_that("GENCODE downloads and prepares into an annotation directory
   ))
 })
 
+testthat::test_that("the servers have the files that the package names", {
+  skip_if_not_full()
+  testthat::local_mocked_bindings(
+    fetch_reference = function(target, ...) target$url
+  )
+  out <- withr::local_tempdir()
+  urls <- vapply(
+    known_requests(),
+    function(request) {
+      do.call(download_reference, c(request, list(output_path = out)))
+    },
+    character(1L)
+  )
+  there <- vapply(urls, url_exists, logical(1L))
+  testthat::expect_identical(unname(urls[there %in% FALSE]), character())
+  testthat::skip_if(
+    anyNA(there),
+    paste("No answer for", toString(urls[is.na(there)]))
+  )
+})
+
+testthat::test_that("the release of the package has the frozen files", {
+  skip_if_not_full()
+  files <- frozen_datasets()$file
+  there <- vapply(
+    paste0(frozen_release_base("frozen-data"), files),
+    url_exists,
+    logical(1L)
+  )
+  # Without them every user builds them from the files of other servers: see
+  # "Publish a new version" in data-raw/README.md
+  testthat::expect_identical(unname(files[there %in% FALSE]), character())
+  testthat::skip_if(anyNA(there), "No answer of GitHub")
+})
+
 testthat::test_that("Salmon indexes and quantifies the example transcripts", {
   skip_if_not_full()
-  testthat::skip_if_offline()
   testthat::skip_if_not_installed("condathis")
   testthat::skip_on_os("windows")
+  # Salmon of the user, or else installed into the directory of the tests
+  if (fs::dir_exists(fs::path(user_dirs$condathis, "envs", "salmon-env"))) {
+    withr::local_envvar(
+      R_USER_DATA_DIR = fs::path_dir(fs::path_dir(
+        user_dirs$condathis
+      ))
+    )
+  }
+  installed <- tryCatch(check_env_installed(), error = function(cnd) cnd)
+  if (!isTRUE(installed)) {
+    channel <- "https://conda.anaconda.org/bioconda/noarch/repodata.json.zst"
+    testthat::skip_if_not(isTRUE(url_exists(channel)), "No answer of Bioconda")
+    rlang::cnd_signal(installed)
+  }
   extdata <- fs::path_package("isoformic", "extdata")
   fasta <- fs::path(extdata, "example_transcripts.fa.gz")
   root <- withr::local_tempdir()

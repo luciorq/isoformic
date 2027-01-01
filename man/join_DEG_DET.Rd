@@ -26,8 +26,10 @@ join_DEG_DET(
 \code{\link[=de_tx]{de_tx()}}, a feature is significant when \code{abs(log2FC) >= logfc_cut} and
 the p-value is \verb{<= pval_cut}.}
 
-\item{use_fdr}{Logical, test the \code{qvalue} column instead of \code{pvalue} (when
-present), as the stored cutoffs of an \link{IsoformicExperiment} do.}
+\item{use_fdr}{Logical, test the \code{qvalue} column instead of \code{pvalue}, as
+the stored cutoffs of an \link{IsoformicExperiment} do. A table without that
+column gets it from \code{padj}, or from \code{pvalue} with the Benjamini-Hochberg
+method, over all the rows given.}
 
 \item{transcript_types}{Transcript types to keep. The default keeps
 protein coding, \code{lncRNA}, \code{retained_intron},
@@ -37,8 +39,8 @@ pseudogene types. \code{NULL} keeps all.}
 }
 \value{
 A tibble with \code{feature_id}, \code{feature_name}, \code{feature_type},
-\code{gene_id} (when present), \code{gene_name}, \code{log2FC}, \code{pvalue} (and \code{qvalue}
-when present) and \code{is_de} (\code{"yes"}/\code{"no"}).
+\code{gene_id} (when present), \code{gene_name}, \code{log2FC}, \code{pvalue}, \code{qvalue} (when
+present, or with \code{use_fdr = TRUE}) and \code{is_de} (\code{"yes"}/\code{"no"}).
 }
 \description{
 Table-based helper combining gene-level and transcript-level results into

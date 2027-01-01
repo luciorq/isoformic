@@ -8,13 +8,15 @@
 \alias{isoformic.duckdb_threads}
 \alias{isoformic.duckdb_memory_limit}
 \alias{isoformic.workers}
+\alias{isoformic.reference_mirrors}
 \title{Options and environment variables used by isoformic}
 \description{
-isoformic has five package options, \code{isoformic.duckdb_memory_limit},
+isoformic has six package options, \code{isoformic.duckdb_memory_limit},
 \code{isoformic.duckdb_threads}, \code{isoformic.frozen_mirrors},
-\code{isoformic.orf_cache} and \code{isoformic.workers}, and is otherwise
-configured through base R options, the environment variables that locate
-the user cache and the settings of the packages it builds on.
+\code{isoformic.orf_cache}, \code{isoformic.reference_mirrors} and
+\code{isoformic.workers}, and is otherwise configured through base R options, the
+environment variables that locate the user cache and the settings of the
+packages it builds on.
 This page lists every setting the package reads or is affected by, what
 it changes and where it is used. Settings are read at call time, so they
 can be changed with \code{\link[=options]{options()}} / \code{\link[=Sys.setenv]{Sys.setenv()}} in a session, scoped
@@ -46,20 +48,29 @@ see. Both DuckDB options are read when a connection opens a database. A
 database file that is already open in the session (by a connection
 that is still open) is shared and keeps the settings it was opened
 with.}
-\item{\code{isoformic.frozen_mirrors}}{Character vector of base URLs tried
-first by \code{\link[=fetch_frozen_data]{fetch_frozen_data()}} (and every function that loads a frozen
-dataset, such as \code{\link[=add_appris]{add_appris()}} or \code{polya_sites(polya_atlas = "polyasite")}) before the \code{frozen-data} GitHub release and the Zenodo
-record returned by \code{\link[=frozen_mirrors]{frozen_mirrors()}}. Each URL is joined with the file
-name of the dataset, for example
+\item{\code{isoformic.frozen_mirrors}}{Character vector of base URLs and
+directories tried first by \code{\link[=fetch_frozen_data]{fetch_frozen_data()}} (and every function that
+loads a frozen dataset, such as \code{\link[=add_appris]{add_appris()}} or
+\code{polya_sites(polya_atlas = "polyasite")}) before the \code{frozen-data} GitHub
+release and the Zenodo record returned by \code{\link[=frozen_mirrors]{frozen_mirrors()}}. Each one is
+joined with the file name of the dataset, for example
 \code{options(isoformic.frozen_mirrors = "https://zenodo.org/records/<id>/files/")} pins an analysis to one
-Zenodo deposit, and \code{"file:///data/isoformic-frozen/"} serves the
-files from a local or institutional mirror. The MD5 recorded in
+Zenodo deposit, and \code{"/data/isoformic-frozen"} serves the files from a
+shared folder. The MD5 recorded in
 \code{\link[=frozen_datasets]{frozen_datasets()}} is verified whatever the mirror. Default: unset
 (no extra mirror).}
 \item{\code{isoformic.orf_cache}}{\code{FALSE} stops \code{\link[=transcript_orfs]{transcript_orfs()}} from
 reading and writing \code{annot_data_orfs.parquet}, the table of the ORFs
 computed so far that it keeps in the annotation directory. The ORFs
 are then computed in every session. Default: unset (\code{TRUE}).}
+\item{\code{isoformic.reference_mirrors}}{Character vector of directories and
+base URLs where \code{\link[=download_reference]{download_reference()}}, \code{\link[=download_reference_url]{download_reference_url()}},
+\code{\link[=download_hprc_annotation]{download_hprc_annotation()}} and \code{\link[=download_fantom_cat_tables]{download_fantom_cat_tables()}} look for
+a file, by the name that it is saved with, before they ask the server of
+its provider. A file in a directory is used where it is, so a shared
+folder serves the nodes of a cluster that have no internet access; one
+from a URL is downloaded to \code{output_path}. Default: unset (only the
+provider is asked).}
 \item{\code{isoformic.workers}}{Default of the \code{workers} argument of
 \code{\link[=run_enrichment]{run_enrichment()}}, \code{\link[=run_productivity_enrichment]{run_productivity_enrichment()}} and
 \code{\link[=run_apa_enrichment]{run_apa_enrichment()}}: the number of \code{mirai} daemons that run their
@@ -75,18 +86,21 @@ worker counts; see \emph{Workers} in \code{\link[=run_enrichment]{run_enrichment
 \section{Base R options}{
 
 \describe{
-\item{\code{timeout}}{Timeout in seconds of \code{\link[utils:download.file]{utils::download.file()}} and
-\code{\link[=url]{url()}} connections. \code{\link[=download_reference]{download_reference()}}, \code{\link[=download_reference_url]{download_reference_url()}},
+\item{\code{timeout}}{Time limit in seconds of \code{\link[utils:download.file]{utils::download.file()}}.
+\code{\link[=download_reference]{download_reference()}}, \code{\link[=download_reference_url]{download_reference_url()}},
 \code{\link[=download_hprc_annotation]{download_hprc_annotation()}}, \code{\link[=download_fantom_cat_tables]{download_fantom_cat_tables()}},
-\code{\link[=fetch_frozen_data]{fetch_frozen_data()}} and the builders in \link{build_frozen_data} raise
-it, for the duration of the download only, to at least the
-\code{timeout_limit} of the call (3600 seconds by default, large reference
-files are several gigabytes) and never lower it. Set a larger value
-for slow connections.}
+\code{\link[=fetch_frozen_data]{fetch_frozen_data()}} and the builders in \link{build_frozen_data} use it for
+a download when it is larger than the \code{timeout_limit} of the call (3600
+seconds by default, large reference files are several gigabytes). Set a
+larger value for slow connections. While they run they set the option
+for each request: where the server can send parts of a file, every
+connection has half a minute, and a directory is listed in one minute.}
 \item{\code{download.file.method}, \code{download.file.extra}}{Define what the
 \code{method = "auto"} default of the download functions resolves to and
 the extra command line flags of the \code{"wget"} and \code{"curl"} methods.
-Pass \code{method} explicitly to override them for one call.}
+The flags come after those of the package (fail on an error page,
+follow redirects, time limits), so they replace them. Pass \code{method}
+explicitly to override the method for one call.}
 \item{\code{rlang_interactive}}{Overrides \code{\link[=interactive]{interactive()}} for
 \code{rlang::is_interactive()}. In a non-interactive session the download
 progress is silenced (\code{quiet = TRUE} in \code{\link[utils:download.file]{utils::download.file()}}) and
@@ -124,11 +138,11 @@ Point it to a shared or scratch disk on HPC systems.}
 uses when \code{R_USER_CACHE_DIR} is unset.}
 \item{\code{HOME}, \code{USERPROFILE}}{Define the \code{~} that the defaults above and
 \code{\link[fs:path_home]{fs::path_home()}} expand to.}
-\item{\code{http_proxy}, \code{https_proxy}, \code{ftp_proxy}, \code{no_proxy}}{Proxy
-settings honoured by \code{\link[utils:download.file]{utils::download.file()}} and \code{\link[=url]{url()}} (\code{libcurl}
-and \code{internal} methods) and therefore by every download in the
-package, including the connectivity check \code{curl::has_internet()}
-that the download functions run first when \code{curl} is installed.}
+\item{\code{http_proxy}, \code{https_proxy}, \code{all_proxy}, \code{ftp_proxy},
+\code{no_proxy}}{Proxy settings honoured by \code{\link[utils:download.file]{utils::download.file()}} and
+\code{\link[=url]{url()}} (\code{libcurl} and \code{internal} methods) and therefore by every
+download in the package. No other server is asked, not even to find out
+whether there is a connection.}
 \item{\code{CURL_CA_BUNDLE}, \code{SSL_CERT_FILE}}{Certificate bundle used by the
 \code{libcurl} download method, needed behind TLS-intercepting proxies.}
 \item{\code{SLURM_CPUS_PER_TASK}, \code{SLURM_MEM_PER_NODE},
@@ -210,9 +224,11 @@ checks (see \code{justfile}):
 \describe{
 \item{\code{ISOFORMIC_FULL}}{\code{"true"} runs the tests and articles that
 download references or run external tools (\verb{just test-full},
-\verb{just render-articles-full}, \verb{just benchmark-memory}). Unset by
-default: the tests, examples and site then use only the data bundled
-with the package.}
+\verb{just render-articles-full}, \verb{just benchmark-memory}). The tests then
+take the references that are in the cache of the user from there (with
+\code{isoformic.reference_mirrors}) and are skipped when a server cannot be
+reached. Unset by default: the tests, examples and site then use only the
+data bundled with the package.}
 \item{\code{TESTTHAT_CPUS}}{Number of parallel testthat workers used by
 \verb{just test}; it only matters when parallel mode is on.}
 \item{\code{TESTTHAT_PARALLEL}}{\code{"true"} or \code{"false"}; overrides

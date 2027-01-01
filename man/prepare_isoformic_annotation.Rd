@@ -23,10 +23,18 @@ created. \code{NULL} (default) uses \code{\link[=get_isoformic_cache]{get_isofor
 extension; otherwise \code{"gff"} or \code{"gtf"}.}
 
 \item{annot_name}{Name of the annotation directory. Defaults to the
-input file name, lower-cased, with dots replaced by underscores.}
+input file name, lower-cased, with dots replaced by underscores. When
+that directory holds another annotation (of a file with the same name in
+another folder, of an earlier version of the file, or of another
+\code{haplotype} or \code{file_type}), a suffix computed from the content of the
+file is added. With a name of your own, such a directory is an error
+unless \code{overwrite = TRUE}.}
 
 \item{overwrite}{Logical. Re-create the annotation directory even if a
-complete one already exists.}
+complete one already exists; a new version of the file then replaces the
+earlier one, without a suffix. The transcript sequences, splice sites and
+ORFs stored in the directory are deleted, because they belong to the
+annotation that is replaced: extract them again.}
 
 \item{haplotype}{Optional label (for example \code{"maternal"} or \code{"hap1"})
 stored in the \code{haplotype} column of every table, for annotations of one
@@ -101,8 +109,9 @@ TIEScore), \code{cds_start}, \code{cds_end}, \code{cds_length} (aggregated from 
 \code{seqid}, \code{start_pos}, \code{end_pos}, \code{strand}, \code{n_exons}, \code{tx_length}.
 \item exons: \code{exon_id}, \code{transcript_id}, \code{exon_number}, \code{haplotype}, \code{seqid},
 \code{start_pos}, \code{end_pos}, \code{strand}.
-\item metadata: \code{key}, \code{value} (annotation name, source path and file,
-format, creation time, isoformic version and the header pragmas).
+\item metadata: \code{key}, \code{value} (annotation name, path, size, time and hash of
+the source file, haplotype label, format, creation time, isoformic
+version and the header pragmas).
 \item seq_regions: \code{seqid}, \code{start_pos}, \code{end_pos}.
 }
 }

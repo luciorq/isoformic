@@ -76,8 +76,9 @@ jobs:
           extra-packages: any::pkgdown, local::.
           needs: website
 
-      # GENCODE and the annotation built from it land in the package cache;
-      # + keep them between the full builds.
+      # GENCODE and the annotation built from it land in the package cache; keep
+      # + them between the full builds, so that a build asks no other server.
+      # + full-check.yaml reads the cache in between.
       - name: Cache the isoformic downloads
         if: env.ISOFORMIC_FULL == 'true'
         uses: actions/cache@v6
@@ -86,6 +87,15 @@ jobs:
           # Change the release in the key together with `version = "50"` in
           # the articles: a restored key is never saved again
           key: isoformic-cache-${{ runner.os }}-gencode-v50
+
+      # Not needed here, but GitHub deletes a cache that is not used for seven
+      # + days, and full-check.yaml, which saves it, can run later than that
+      - name: Keep the cache of Salmon
+        if: env.ISOFORMIC_FULL == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.local/share/R/condathis
+          key: condathis-${{ runner.os }}-salmon-2.8.0
 
       - name: Build site
         run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)

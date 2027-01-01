@@ -45,6 +45,25 @@ testthat::test_that("run_enrichment runs fgsea per transcript category", {
     c("pathway", "NES", "padj", "size", "experiment") %in% colnames(res)
   ))
   testthat::expect_true("protein_coding" %in% res$experiment)
+  # `eps` is 0 unless it is given; the other arguments go to fgsea too
+  seen <- new.env(parent = emptyenv())
+  testthat::with_mocked_bindings(
+    run_fgsea_tasks(list(), character(), 3, 500, 1L, eps = 1e-10, nproc = 1),
+    run_tasks = function(tasks, fun, args, ...) {
+      seen$args <- args
+      list()
+    }
+  )
+  testthat::expect_identical(
+    seen$args,
+    list(minSize = 3, maxSize = 500, eps = 1e-10, nproc = 1)
+  )
+  testthat::expect_no_error(suppressWarnings(run_enrichment(
+    iso,
+    sets,
+    min_size = 3,
+    eps = 1e-10
+  )))
 
   det <- dplyr::left_join(de_tx(iso), tx_annot(iso), by = "transcript_id")
   res_tbl <- suppressWarnings(run_enrichment(

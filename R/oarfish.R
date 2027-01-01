@@ -574,7 +574,7 @@ read_matrix_market <- function(path, envir = parent.frame()) {
   con <- duckdb_connect(envir = envir)
   path <- as.character(fs::path_abs(path))
   sql <- glue::glue_sql(
-    "SELECT * FROM read_csv({path}, delim = ' ', header = false, skip = {n_skip},
+    "SELECT * FROM read_csv({duckdb_text_file(path)}, delim = ' ', header = false, skip = {n_skip},
        columns = {{'i': 'INTEGER', 'j': 'INTEGER', 'value': 'DOUBLE'}})",
     .con = con
   )

@@ -7,11 +7,11 @@
 is_deg_sig(deg_sig_vector, det_table)
 }
 \arguments{
-\item{deg_sig_vector}{Character vector of transcript names (or IDs)
+\item{deg_sig_vector}{Character vector of transcript names or IDs
 belonging to significantly differentially expressed genes.}
 
-\item{det_table}{Transcript-level table with a \code{transcript_name} (or
-\code{transcript_id}) column.}
+\item{det_table}{Transcript-level table with a \code{transcript_name} or a
+\code{transcript_id} column. With both, a match in either counts.}
 }
 \value{
 \code{det_table} with an extra \code{DEG_sig} column.

@@ -598,7 +598,10 @@ read_bootstrap_dir <- function(dir) {
     )
   }
   info <- read_meta_info(dir)
-  tx <- readLines(gzfile(names_file), warn = FALSE)
+  assert_complete_file(names_file)
+  names_con <- gzfile(names_file, open = "rt")
+  tx <- readLines(names_con, warn = FALSE)
+  close(names_con)
   tx <- unlist(strsplit(paste(tx, collapse = "\t"), "\t", fixed = TRUE))
   tx <- tx[nzchar(tx)]
   n_tx <- length(tx)
@@ -654,6 +657,7 @@ eq_classes_file <- function(dir) {
 #' @keywords internal
 #' @noRd
 open_eq_classes <- function(file) {
+  assert_complete_file(file)
   con <- if (grepl("\\.gz$", file)) gzfile(file, "rt") else file(file, "rt")
   n_tx <- as.integer(readLines(con, n = 1L))
   n_classes <- as.integer(readLines(con, n = 1L))
@@ -695,7 +699,7 @@ eq_sample_support <- function(con, dir) {
       "WITH lines AS (
          SELECT string_split(rtrim(line, chr(9)), chr(9)) AS f
          FROM read_csv(
-           {as.character(fs::path_abs(file))},
+           {duckdb_text_file(file)},
            header = false, auto_detect = false,
            columns = {{'line': 'VARCHAR'}},
            delim = '|', quote = '', escape = '',
@@ -723,7 +727,8 @@ eq_sample_support <- function(con, dir) {
        SELECT tid,
          sum(count) AS total,
          coalesce(sum(count) FILTER (WHERE size = 1), 0) AS unique_total,
-         CAST(count(*) AS DOUBLE) AS n_classes
+         CAST(count(*) AS DOUBLE) AS n_classes,
+         sum(1.0 / size) AS share
        FROM members
        GROUP BY tid
        ORDER BY tid",
@@ -743,6 +748,17 @@ eq_sample_support <- function(con, dir) {
       }
     )
     sums$tid <- as.integer(sums$tid)
+    # Every class has one share, divided among its members
+    n_read <- round(sum(sums$share))
+    sums$share <- NULL
+    if (n_read != header$n_classes) {
+      cli::cli_abort(
+        message = c(
+          x = "{.file {file}} is truncated: expected {header$n_classes} class line{?s} and read {n_read}."
+        ),
+        class = "isoformic_invalid_equivalence_classes"
+      )
+    }
   }
   list(transcripts = header$transcripts, sums = sums)
 }

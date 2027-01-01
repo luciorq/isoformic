@@ -700,7 +700,9 @@ compute_splicing_events <- function(tx, exons, canonical_id) {
 #' @details
 #' Only the first row of each key of `table` is used. An annotation column
 #' with the name of a new column is replaced, and rows of the annotation
-#' without a match get `NA`.
+#' without a match get `NA`. The identifiers of the annotation
+#' (`transcript_id`, `gene_id`) are never replaced: columns of `table` with
+#' these names are left out, except the one it is matched by.
 #'
 #' @returns The annotation directory path, invisibly.
 #'
@@ -754,6 +756,10 @@ add_annotation_columns <- function(
     names(table)[names(table) %in% new_cols] <- paste0(prefix, new_cols)
     new_cols <- paste0(prefix, new_cols)
   }
+  # The identifiers of the annotation stay: with those of the table, the rows
+  # without a match would lose their gene
+  new_cols <- setdiff(new_cols, c("transcript_id", "gene_id"))
+  table <- table[, c(by, new_cols)]
   type <- if (identical(level, "transcript")) "transcripts" else "genes"
   annot <- read_annotation_table(annot_dir, type)
   n_hit <- sum(annot[[key]] %in% table[[by]])

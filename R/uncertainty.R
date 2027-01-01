@@ -157,7 +157,8 @@
 #'   of other groups are left out of the contrast. `NULL` uses the levels of
 #'   `group`, which must then be exactly two.
 #' @param gene_name Optional gene names or IDs to keep.
-#' @param n_draws Number of replicates to read; `NULL` reads all of them.
+#' @param n_draws Number of replicates to read from `paths`; `NULL` reads all
+#'   of them. The replicates stored in the object are always all used.
 #' @param min_count Minimum mean estimated count for a transcript to be
 #'   assessed (and, with a `counts` assay, for its replicates to be read).
 #' @param inf_rv_cutoff Inferential relative variance from which an isoform is
@@ -459,6 +460,15 @@ S7::method(add_uncertainty, IsoformicExperiment) <- function(
       self@col_data <- dplyr::left_join(col_data, qc, by = "sample_id")
     }
   } else {
+    if (!is.null(n_draws)) {
+      cli::cli_abort(
+        message = c(
+          x = "{.arg n_draws} needs {.arg paths}.",
+          i = "The replicates stored in the object are all used."
+        ),
+        class = "isoformic_n_draws_needs_paths"
+      )
+    }
     reps <- object_inf_reps(self)
     equiv <- if (is.data.frame(equivalence)) {
       equivalence
@@ -474,6 +484,14 @@ S7::method(add_uncertainty, IsoformicExperiment) <- function(
         class = "isoformic_identifiability_needs_paths"
       )
     }
+  }
+  given <- !is.null(paths) ||
+    is.data.frame(equivalence) ||
+    is.data.frame(identifiability)
+  support_samples <- if (given) {
+    samples_key(samples)
+  } else {
+    self@metadata$uncertainty_support_samples
   }
   equiv <- join_identifiability(equiv, identifiability)
   arr <- draws_view(self, reps)
@@ -498,6 +516,7 @@ S7::method(add_uncertainty, IsoformicExperiment) <- function(
     draws_dim(arr)[[3L]]
   )
   metadata$uncertainty_tool <- tool %||% metadata$uncertainty_tool
+  metadata$uncertainty_support_samples <- if (!is.null(equiv)) support_samples
   metadata$uncertainty_ambiguity_source <- if (is.null(groups)) {
     "correlation"
   } else {
@@ -526,6 +545,10 @@ S7::method(add_uncertainty, IsoformicExperiment) <- function(
   } else {
     metadata$inf_reps <- NULL
   }
+  # Those of the fold-change table that was removed above
+  metadata$uncertainty_group <- NULL
+  metadata$uncertainty_levels <- NULL
+  metadata$uncertainty_collapsed <- NULL
   self@dea <- dea
   self@metadata <- metadata
   # The object cache is kept: no cached table depends on `dea`, `metadata`
@@ -926,7 +949,20 @@ upgrade_confidence_table <- function(conf, min_agreement) {
   tibble::as_tibble(conf)
 }
 
+#' Key of a set of samples, a single string for the metadata
+#'
+#' The same in every locale and for every encoding of the identifiers.
+#' @keywords internal
+#' @noRd
+samples_key <- function(samples) {
+  rlang::hash(sort(enc2utf8(as.character(samples)), method = "radix"))
+}
+
 #' Equivalence support already stored in the uncertainty table
+#'
+#' It is summed over the samples it was read for, and cannot be computed again
+#' from the object: `NULL`, with a message, when the object has other samples
+#' now. Tables written before the samples were recorded are taken as they are.
 #' @keywords internal
 #' @noRd
 stored_equivalence <- function(self) {
@@ -944,6 +980,20 @@ stored_equivalence <- function(self) {
     is.null(unc) ||
       !any(c("unique_fraction", "identifiable") %in% colnames(unc))
   ) {
+    return(NULL)
+  }
+  recorded <- self@metadata$uncertainty_support_samples
+  if (
+    !is.null(recorded) &&
+      !identical(recorded, samples_key(object_samples(self)))
+  ) {
+    cli::cli_inform(
+      message = c(
+        i = "The stored read support is of other samples and is left out.",
+        i = "Give {.arg paths} to read it for the samples of the object."
+      ),
+      class = "isoformic_stale_read_support"
+    )
     return(NULL)
   }
   cols <- intersect(value_cols, colnames(unc))
@@ -2198,7 +2248,7 @@ S7::method(uncertainty_methods, IsoformicExperiment) <- function(self, ...) {
     )
   )
   text <- paste(sentences, collapse = " ")
-  if (!is.null(meta$uncertainty_group)) {
+  if (!is.null(meta$uncertainty_group) && !is.null(self@dea[["confidence"]])) {
     lv <- strsplit(meta$uncertainty_levels, "|", fixed = TRUE)[[1L]]
     text <- paste0(
       text,

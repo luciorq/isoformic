@@ -94,6 +94,12 @@ cran_mirror := 'https://cloud.r-project.org'
   \builtin set -euo pipefail;
   Rscript data-raw/build_frozen_data.R {{ARGS}};
 
+# Upload The Frozen Datasets That The GitHub Release Lacks (`--check` Only Lists Them)
+@publish-frozen-data *ARGS:
+  #!/usr/bin/env bash
+  \builtin set -euo pipefail;
+  Rscript data-raw/publish_frozen_data.R {{ARGS}};
+
 # Assemble The Zenodo Deposit Bundle Of Frozen Files (`just zenodo-deposit [dir]`)
 @zenodo-deposit *ARGS:
   #!/usr/bin/env bash

@@ -46,7 +46,6 @@ r-base = "4.5.*"
 
 # `Suggests` in DESCRIPTION that are on CRAN. The backend does not read
 # `Suggests`, so they are listed here.
-r-curl = "*"
 r-jsonlite = "*"
 r-knitr = "*"
 r-matrix = "*"

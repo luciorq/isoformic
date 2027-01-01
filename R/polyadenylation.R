@@ -538,6 +538,10 @@ S7::method(apa_usage, IsoformicExperiment) <- function(
   frac <- frac[keep, , drop = FALSE]
   w_utr <- w_utr[keep, , drop = FALSE]
   if (isTRUE(as_matrix)) {
+    if (!is.null(gene_name)) {
+      named <- rownames(frac) %in% gene_ids_named(self, gene_name)
+      frac <- frac[named, , drop = FALSE]
+    }
     return(frac)
   }
   genes <- self@annot_data_genes[, c("gene_id", "gene_name")]

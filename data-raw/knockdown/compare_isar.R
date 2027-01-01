@@ -17,6 +17,7 @@ suppressPackageStartupMessages({
   library(IsoformSwitchAnalyzeR)
 })
 
+workers <- as.integer(Sys.getenv("ISOFORMIC_WORKERS", unset = "8"))
 work_dir <- Sys.getenv("ISOFORMIC_KNOCKDOWN_DIR", unset = NA)
 if (is.na(work_dir) || !dir.exists(work_dir)) {
   stop(
@@ -88,6 +89,9 @@ if (file.exists(rds)) {
   sw <- isoformSwitchTestDEXSeq(sw, reduceToSwitchingGenes = FALSE)
   features <- sw$isoformFeatures
   saveRDS(features, rds)
+  # About 10 GB, which every DEXSeq worker below would inherit
+  rm(expression, sw)
+  invisible(gc())
 }
 
 # Uncertainty of the same isoforms, and the usage test of isoformic -------------
@@ -116,7 +120,7 @@ usage <- function(scale) {
     levels = c("control", "knockdown"),
     method = "DEXSeq",
     scale = scale,
-    workers = 8L
+    workers = workers
   ) |>
     dplyr::select("transcript_id", "qvalue") |>
     dplyr::left_join(d_if, by = "transcript_id")

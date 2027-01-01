@@ -149,6 +149,7 @@ S7::method(transcript_orfs, IsoformicExperiment) <- function(
   signature <- paste(
     annot_full_signature(self),
     annot_signature(self@annot_path, "sequences"),
+    coding_model_signature(),
     rlang::hash(row_names(self)),
     min_orf_length,
     nmd_rule,
@@ -231,7 +232,7 @@ orf_table_signature <- function(annot_dir, min_orf_length) {
     annot_dir,
     annot_file_names()[c("transcripts", "exons", "sequences")]
   )
-  info <- fs::file_info(files)
+  info <- fs::file_info(files, follow = TRUE)
   rlang::hash(list(
     orf_table_version(),
     coding_model(),
@@ -1078,7 +1079,7 @@ hexamer_score <- function(orf_seq) {
 #' @keywords internal
 #' @noRd
 hexamer_table <- function() {
-  cache_fetch(annotation_cache, "hexamer_table", "v1", function() {
+  if (is.null(the_coding_model$hexamers)) {
     path <- system.file(
       "extdata",
       "coding_model",
@@ -1086,15 +1087,24 @@ hexamer_table <- function() {
       package = "isoformic"
     )
     tbl <- read_parquet(path)
-    stats::setNames(tbl$log_odds, tbl$hexamer)
-  })
+    the_coding_model$hexamers <- stats::setNames(tbl$log_odds, tbl$hexamer)
+  }
+  the_coding_model$hexamers
 }
+
+#' The coding potential model in use in this session
+#'
+#' The shipped one, read when it is needed, or that of `build_coding_model()`.
+#' It is not in `annotation_cache`, because `clear_cache()` empties that.
+#' @keywords internal
+#' @noRd
+the_coding_model <- new.env(parent = emptyenv())
 
 #' Frozen logistic model coefficients (shipped in inst/extdata/coding_model)
 #' @keywords internal
 #' @noRd
 coding_model <- function() {
-  cache_fetch(annotation_cache, "coding_model", "v1", function() {
+  if (is.null(the_coding_model$coefficients)) {
     path <- system.file(
       "extdata",
       "coding_model",
@@ -1102,8 +1112,22 @@ coding_model <- function() {
       package = "isoformic"
     )
     tbl <- read_parquet(path)
-    as.list(stats::setNames(tbl$estimate, tbl$term))
-  })
+    the_coding_model$coefficients <- as.list(stats::setNames(
+      tbl$estimate,
+      tbl$term
+    ))
+  }
+  the_coding_model$coefficients
+}
+
+#' Signature of the coding potential model in use
+#'
+#' The model can change in a session (see [build_coding_model()]), and the
+#' results that depend on it with it.
+#' @keywords internal
+#' @noRd
+coding_model_signature <- function() {
+  rlang::hash(list(coding_model(), hexamer_table()))
 }
 
 #' Train the Coding Potential Model
@@ -1114,6 +1138,10 @@ coding_model <- function() {
 #' was trained on GENCODE 50 human protein-coding CDS versus lncRNA
 #' transcripts by `data-raw/build_coding_model.R`; rerun that script to
 #' refresh it for a new GENCODE release or another organism.
+#'
+#' The new model replaces the shipped one for the rest of the R session: start
+#' a new session to use the shipped one again. When the training fails, the
+#' model in use stays and no file is written.
 #'
 #' @param coding_cds Character vector of CDS sequences (start to stop codon),
 #'   used to build the hexamer table.
@@ -1178,14 +1206,20 @@ build_coding_model <- function(
   non_v <- ifelse(is.na(non[all_hex]), 0, non[all_hex]) + pseudocount
   log_odds <- log(cod_v / sum(cod_v)) - log(non_v / sum(non_v))
   hex_tbl <- tibble::tibble(hexamer = all_hex, log_odds = unname(log_odds))
-  write_parquet(hex_tbl, fs::path(output_dir, "hexamer_logodds.parquet"))
-  assign(
-    "hexamer_table",
-    list(
-      signature = "v1",
-      value = stats::setNames(hex_tbl$log_odds, hex_tbl$hexamer)
-    ),
-    envir = annotation_cache
+  # The features are scored with the new hexamers; both parts of the model go
+  # back to what they were unless the fit works
+  previous <- as.list(the_coding_model)
+  trained <- FALSE
+  on.exit(
+    if (!trained) {
+      rm(list = ls(the_coding_model), envir = the_coding_model)
+      list2env(previous, envir = the_coding_model)
+    },
+    add = TRUE
+  )
+  the_coding_model$hexamers <- stats::setNames(
+    hex_tbl$log_odds,
+    hex_tbl$hexamer
   )
   features <- function(seqs) {
     stops <- find_stop_positions(seqs)
@@ -1208,15 +1242,13 @@ build_coding_model <- function(
   coefs <- stats::coef(fit)
   names(coefs)[names(coefs) == "(Intercept)"] <- "intercept"
   coef_tbl <- tibble::tibble(term = names(coefs), estimate = unname(coefs))
+  write_parquet(hex_tbl, fs::path(output_dir, "hexamer_logodds.parquet"))
   write_parquet(
     coef_tbl,
     fs::path(output_dir, "coding_model_coefficients.parquet")
   )
-  assign(
-    "coding_model",
-    list(signature = "v1", value = as.list(coefs)),
-    envir = annotation_cache
-  )
+  the_coding_model$coefficients <- as.list(coefs)
+  trained <- TRUE
   pred <- stats::predict(fit, type = "response") > 0.5
   accuracy <- mean(pred == (train$coding == 1L))
   cli::cli_inform(c(

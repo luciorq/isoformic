@@ -511,8 +511,10 @@ select_deg_det_cols <- function(data) {
 #' @param pval_cut P-value cutoff for significance. Like the cutoffs of
 #'   [de_tx()], a feature is significant when `abs(log2FC) >= logfc_cut` and
 #'   the p-value is `<= pval_cut`.
-#' @param use_fdr Logical, test the `qvalue` column instead of `pvalue` (when
-#'   present), as the stored cutoffs of an [IsoformicExperiment] do.
+#' @param use_fdr Logical, test the `qvalue` column instead of `pvalue`, as
+#'   the stored cutoffs of an [IsoformicExperiment] do. A table without that
+#'   column gets it from `padj`, or from `pvalue` with the Benjamini-Hochberg
+#'   method, over all the rows given.
 #' @param transcript_types Transcript types to keep. The default keeps
 #'   protein coding, `lncRNA`, `retained_intron`,
 #'   `nonsense_mediated_decay`, `non_stop_decay`,
@@ -520,8 +522,8 @@ select_deg_det_cols <- function(data) {
 #'   pseudogene types. `NULL` keeps all.
 #'
 #' @returns A tibble with `feature_id`, `feature_name`, `feature_type`,
-#'   `gene_id` (when present), `gene_name`, `log2FC`, `pvalue` (and `qvalue`
-#'   when present) and `is_de` (`"yes"`/`"no"`).
+#'   `gene_id` (when present), `gene_name`, `log2FC`, `pvalue`, `qvalue` (when
+#'   present, or with `use_fdr = TRUE`) and `is_de` (`"yes"`/`"no"`).
 #'
 #' @examples
 #' deg_table <- data.frame(
@@ -550,13 +552,22 @@ join_DEG_DET <- function(
   use_fdr = FALSE,
   transcript_types = default_transcript_types()
 ) {
-  deg <- tibble::as_tibble(deg_table) |>
+  # Before the filter of the transcript types, which are of one test
+  with_qvalue <- function(table) {
+    table <- tibble::as_tibble(table)
+    if (isTRUE(use_fdr) && !"qvalue" %in% colnames(table)) {
+      table$qvalue <- table[["padj"]] %||%
+        stats::p.adjust(table$pvalue, method = "BH")
+    }
+    table
+  }
+  deg <- with_qvalue(deg_table) |>
     dplyr::mutate(
       feature_id = as.character(.data$gene_id),
       feature_name = .data$gene_name,
       feature_type = "gene"
     )
-  det <- tibble::as_tibble(det_table)
+  det <- with_qvalue(det_table)
   if (!is.null(transcript_types)) {
     det <- dplyr::filter(det, .data$transcript_type %in% transcript_types)
   }
@@ -580,11 +591,7 @@ join_DEG_DET <- function(
     dplyr::select(deg, dplyr::any_of(keep)),
     dplyr::select(det, dplyr::any_of(keep))
   )
-  p_col <- if (isTRUE(use_fdr) && "qvalue" %in% colnames(res)) {
-    "qvalue"
-  } else {
-    "pvalue"
-  }
+  p_col <- if (isTRUE(use_fdr)) "qvalue" else "pvalue"
   res |>
     dplyr::mutate(
       is_de = dplyr::if_else(
@@ -623,10 +630,10 @@ default_transcript_types <- function() {
 #' transcript table. Row order is preserved. With an [IsoformicExperiment],
 #' [isoform_switches()] relates transcript and gene significance directly.
 #'
-#' @param deg_sig_vector Character vector of transcript names (or IDs)
+#' @param deg_sig_vector Character vector of transcript names or IDs
 #'   belonging to significantly differentially expressed genes.
-#' @param det_table Transcript-level table with a `transcript_name` (or
-#'   `transcript_id`) column.
+#' @param det_table Transcript-level table with a `transcript_name` or a
+#'   `transcript_id` column. With both, a match in either counts.
 #'
 #' @returns `det_table` with an extra `DEG_sig` column.
 #'
@@ -639,11 +646,16 @@ default_transcript_types <- function() {
 #'
 #' @export
 is_deg_sig <- function(deg_sig_vector, det_table) {
-  key <- if ("transcript_name" %in% colnames(det_table)) {
-    det_table$transcript_name
-  } else {
-    det_table$transcript_id
+  keys <- intersect(c("transcript_name", "transcript_id"), colnames(det_table))
+  if (!length(keys)) {
+    cli::cli_abort(
+      message = c(
+        x = "{.arg det_table} needs a {.field transcript_name} or a {.field transcript_id} column."
+      ),
+      class = "isoformic_missing_columns"
+    )
   }
-  det_table$DEG_sig <- ifelse(key %in% deg_sig_vector, "YES", "NO")
+  found <- lapply(keys, function(key) det_table[[key]] %in% deg_sig_vector)
+  det_table$DEG_sig <- ifelse(Reduce(`|`, found), "YES", "NO")
   det_table
 }

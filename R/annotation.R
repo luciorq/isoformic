@@ -79,7 +79,8 @@ annot_signature <- function(annot_path, type) {
   if (!isTRUE(fs::file_exists(file))) {
     return(paste0("missing:", file))
   }
-  info <- fs::file_info(file)
+  # The file behind a symbolic link
+  info <- fs::file_info(file, follow = TRUE)
   paste(
     as.character(file),
     as.character(info$size),
@@ -289,9 +290,17 @@ list_to_kv <- function(x) {
 #' @param file_type `"auto"` (default) detects the format from the file
 #'   extension; otherwise `"gff"` or `"gtf"`.
 #' @param annot_name Name of the annotation directory. Defaults to the
-#'   input file name, lower-cased, with dots replaced by underscores.
+#'   input file name, lower-cased, with dots replaced by underscores. When
+#'   that directory holds another annotation (of a file with the same name in
+#'   another folder, of an earlier version of the file, or of another
+#'   `haplotype` or `file_type`), a suffix computed from the content of the
+#'   file is added. With a name of your own, such a directory is an error
+#'   unless `overwrite = TRUE`.
 #' @param overwrite Logical. Re-create the annotation directory even if a
-#'   complete one already exists.
+#'   complete one already exists; a new version of the file then replaces the
+#'   earlier one, without a suffix. The transcript sequences, splice sites and
+#'   ORFs stored in the directory are deleted, because they belong to the
+#'   annotation that is replaced: extract them again.
 #' @param haplotype Optional label (for example `"maternal"` or `"hap1"`)
 #'   stored in the `haplotype` column of every table, for annotations of one
 #'   haplotype of a phased assembly. See [merge_annotations()].
@@ -349,8 +358,9 @@ list_to_kv <- function(x) {
 #'   `seqid`, `start_pos`, `end_pos`, `strand`, `n_exons`, `tx_length`.
 #' * exons: `exon_id`, `transcript_id`, `exon_number`, `haplotype`, `seqid`,
 #'   `start_pos`, `end_pos`, `strand`.
-#' * metadata: `key`, `value` (annotation name, source path and file,
-#'   format, creation time, isoformic version and the header pragmas).
+#' * metadata: `key`, `value` (annotation name, path, size, time and hash of
+#'   the source file, haplotype label, format, creation time, isoformic
+#'   version and the header pragmas).
 #' * seq_regions: `seqid`, `start_pos`, `end_pos`.
 #'
 #' @examples
@@ -377,62 +387,360 @@ prepare_isoformic_annotation <- function(
   if (is.null(output_path) || identical(output_path, "")) {
     output_path <- get_isoformic_cache()
   }
-  if (is.null(annot_name)) {
-    annot_name <- annotation_name_from_path(input_path)
-  }
-  check_string(annot_name)
-  annot_dir <- as.character(fs::path_abs(fs::path(output_path, annot_name)))
-
-  if (isFALSE(overwrite) && is_annotation_dir(annot_dir)) {
-    cli::cli_inform(c(
-      i = "Using cached annotation directory {.path {annot_dir}}."
-    ))
-    return(annot_dir)
-  }
-  fs::dir_create(annot_dir)
-
+  check_string(annot_name, allow_null = TRUE)
   input_path <- as.character(fs::path_abs(input_path))
-  genes_file <- as.character(annot_file_path(annot_dir, "genes"))
-  transcripts_file <- as.character(annot_file_path(annot_dir, "transcripts"))
-  exons_file <- as.character(annot_file_path(annot_dir, "exons"))
-  seq_regions_file <- as.character(annot_file_path(annot_dir, "seq_regions"))
-
-  cli::cli_inform(c(
-    i = "Parsing {.path {fs::path_file(input_path)}} ({toupper(file_type)}) into {.path {annot_dir}}."
-  ))
-
-  duckdb_run(
-    sql_string = build_annotation_sql(file_type),
-    input_path = input_path,
-    genes_file = genes_file,
-    transcripts_file = transcripts_file,
-    exons_file = exons_file,
-    seq_regions_file = seq_regions_file,
-    haplotype = haplotype %||% NA_character_
+  find_target <- function(quiet = FALSE) {
+    annotation_target(
+      output_path = output_path,
+      annot_name = annot_name,
+      input_path = input_path,
+      haplotype = haplotype,
+      file_type = file_type,
+      overwrite = overwrite,
+      quiet = quiet
+    )
+  }
+  use_cached <- function(target) {
+    cli::cli_inform(c(
+      i = "Using cached annotation directory {.path {target$dir}}."
+    ))
+    target$dir
+  }
+  target <- find_target()
+  if (target$cached) {
+    return(use_cached(target))
+  }
+  assert_complete_file(input_path)
+  source <- c(
+    source_stamp(input_path),
+    list(
+      source_file = fs::path_file(input_path),
+      source_hash = rlang::hash_file(input_path),
+      haplotype = haplotype %||% "",
+      file_type = file_type
+    )
   )
 
-  header <- read_annotation_header(input_path)
+  cli::cli_inform(c(
+    i = "Parsing {.path {fs::path_file(input_path)}} ({toupper(file_type)}) into {.path {target$dir}}."
+  ))
+  building <- unfinished_path(target$dir)
+  on.exit(if (fs::dir_exists(building)) fs::dir_delete(building), add = TRUE)
+  fs::dir_create(building)
+  parse_annotation(input_path, building, file_type, haplotype)
   metadata <- c(
+    source,
     list(
-      annot_name = annot_name,
-      source_path = input_path,
-      source_file = fs::path_file(input_path),
-      file_type = file_type,
       created_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
       isoformic_version = as.character(utils::packageVersion("isoformic"))
     ),
-    header$metadata
+    read_annotation_header(input_path)$metadata
   )
-  write_parquet(list_to_kv(metadata), annot_file_path(annot_dir, "metadata"))
+  if (isFALSE(is_annotation_of(source, input_path, haplotype, file_type))) {
+    cli::cli_abort(
+      message = c(
+        x = "{.path {input_path}} changed while it was read.",
+        i = "Try again when the file is complete."
+      ),
+      class = "isoformic_annotation_source_changed"
+    )
+  }
+  repeat {
+    # Another session can have converted this file, or one with its name
+    target <- find_target(quiet = TRUE)
+    if (target$cached) {
+      return(use_cached(target))
+    }
+    write_parquet(
+      list_to_kv(c(list(annot_name = target$name), metadata)),
+      annot_file_path(building, "metadata")
+    )
+    if (place_annotation_tables(building, target$dir)) {
+      return(target$dir)
+    }
+  }
+}
+
+#' Directory for the annotation of a file, and whether it is there already
+#'
+#' The directory has the name of the file, which other files can have too. A
+#' default name then gets a suffix computed from the file; with a name given by
+#' the caller it is an error, unless `overwrite` replaces that directory.
+#' @returns A list with the `dir`, its `name` and `cached`, `TRUE` when it holds
+#'   the annotation of this file and is not to be made again.
+#' @keywords internal
+#' @noRd
+annotation_target <- function(
+  output_path,
+  annot_name,
+  input_path,
+  haplotype,
+  file_type,
+  overwrite,
+  quiet = FALSE,
+  call = rlang::caller_env(2L)
+) {
+  name <- annot_name %||% annotation_name_from_path(input_path)
+  dir_of <- function(name) {
+    as.character(fs::path_abs(fs::path(output_path, name)))
+  }
+  found <- annotation_identity(dir_of(name))
+  if (is.null(found)) {
+    return(list(dir = dir_of(name), name = name, cached = FALSE))
+  }
+  if (!isFALSE(is_annotation_of(found, input_path, haplotype, file_type))) {
+    return(list(dir = dir_of(name), name = name, cached = isFALSE(overwrite)))
+  }
+  if (!is.null(annot_name)) {
+    if (isFALSE(overwrite)) {
+      abort_annotation_source(dir_of(name), call = call)
+    }
+    return(list(dir = dir_of(name), name = name, cached = FALSE))
+  }
+  # A new version of the file replaces the old one only when asked to
+  new_version <- identical(found[["source_path"]], input_path) &&
+    identical(found[["haplotype"]], haplotype %||% "") &&
+    identical(found[["file_type"]] %||% file_type, file_type)
+  if (!isFALSE(overwrite) && new_version) {
+    return(list(dir = dir_of(name), name = name, cached = FALSE))
+  }
+  identity <- c(rlang::hash_file(input_path), haplotype %||% "", file_type)
+  suffixed <- paste0(name, "_", substr(rlang::hash(identity), 1L, 8L))
+  if (!quiet) {
+    cli::cli_inform(c(
+      i = "{.path {dir_of(name)}} holds another annotation: using {.path {dir_of(suffixed)}}."
+    ))
+  }
+  list(
+    dir = dir_of(suffixed),
+    name = suffixed,
+    cached = isFALSE(overwrite) &&
+      !is.null(annotation_identity(dir_of(suffixed)))
+  )
+}
+
+#' What an annotation directory says about its source
+#'
+#' @returns The metadata as a list, with the `haplotype` label (from the genes
+#'   when an earlier version did not record it). `NULL` when there is no
+#'   annotation directory, and when its metadata are missing or cut: earlier
+#'   versions wrote them last, so a call that was interrupted or a full disk
+#'   left a directory without them, and with tables that can be cut too.
+#' @keywords internal
+#' @noRd
+annotation_identity <- function(annot_dir) {
+  if (!is_annotation_dir(annot_dir)) {
+    return(NULL)
+  }
+  meta <- tryCatch(
+    kv_to_list(read_annotation_table(annot_dir, "metadata")),
+    error = function(cnd) list()
+  )
+  if (!length(meta)) {
+    return(NULL)
+  }
+  if (is.null(meta[["haplotype"]])) {
+    label <- tryCatch(
+      read_annotation_table(annot_dir, "genes", columns = "haplotype"),
+      error = function(cnd) NULL
+    )
+    label <- unique(stats::na.omit(label$haplotype))
+    meta[["haplotype"]] <- if (length(label) == 1L) label else ""
+  }
+  meta
+}
+
+#' Parse a GFF3/GTF file into the tables of an annotation directory
+#' @keywords internal
+#' @noRd
+parse_annotation <- function(input_path, dir, file_type, haplotype) {
+  file_of <- function(type) as.character(annot_file_path(dir, type))
+  duckdb_run(
+    sql_string = build_annotation_sql(file_type),
+    input_path = duckdb_text_file(input_path),
+    genes_file = file_of("genes"),
+    transcripts_file = file_of("transcripts"),
+    exons_file = file_of("exons"),
+    seq_regions_file = file_of("seq_regions"),
+    haplotype = haplotype %||% NA_character_
+  )
+  if (
+    !parquet_nrow(file_of("genes")) && !parquet_nrow(file_of("transcripts"))
+  ) {
+    cli::cli_abort(
+      message = c(
+        x = "No genes or transcripts found in {.path {input_path}}, read as {toupper(file_type)}.",
+        i = "It can be cut, have another {.arg file_type}, or not be an annotation."
+      ),
+      class = "isoformic_empty_annotation"
+    )
+  }
   # The SQL wrote one row per sequence with the largest feature end. Declared
   # lengths (`##sequence-region`) replace them where the file has them.
   declared <- read_sequence_regions(input_path)
   if (nrow(declared) > 0L) {
-    observed <- read_parquet(seq_regions_file)
+    observed <- read_parquet(file_of("seq_regions"))
     observed <- observed[!observed$seqid %in% declared$seqid, ]
-    write_parquet(dplyr::bind_rows(declared, observed), seq_regions_file)
+    write_parquet(dplyr::bind_rows(declared, observed), file_of("seq_regions"))
   }
-  return(annot_dir)
+  invisible(dir)
+}
+
+#' Put the tables of a new annotation in place, all of them
+#'
+#' The tables are written to `building`, a new directory next to `annot_dir`,
+#' and moved when all of them are done. A call that fails or is interrupted (a
+#' full disk) so leaves the annotation that was there, and never a table that
+#' is cut or the tables of two annotations, which the next call would take
+#' for a cached annotation.
+#' @returns `FALSE` when another session has made `annot_dir` in the meantime:
+#'   nothing is moved, and the caller has to look at it.
+#' @keywords internal
+#' @noRd
+place_annotation_tables <- function(building, annot_dir) {
+  if (!dir.exists(annot_dir)) {
+    if (rename_directory(building, annot_dir)) {
+      return(TRUE)
+    }
+    if (dir.exists(annot_dir)) {
+      return(FALSE)
+    }
+  }
+  file_names <- annot_file_names()
+  written <- fs::file_exists(fs::path(building, file_names))
+  written <- names(file_names)[unname(written)]
+  fs::dir_create(annot_dir)
+  # Without the genes it is not an annotation directory (see
+  # `is_annotation_dir()`), so they leave first and come last
+  genes_file <- annot_file_path(annot_dir, "genes")
+  if (fs::file_exists(genes_file)) {
+    fs::file_delete(genes_file)
+  }
+  delete_optional_tables(annot_dir, keep = written)
+  for (type in c(setdiff(written, "genes"), "genes")) {
+    fs::file_move(
+      annot_file_path(building, type),
+      annot_file_path(annot_dir, type)
+    )
+  }
+  TRUE
+}
+
+#' Delete the optional tables of an annotation directory
+#'
+#' The sequences, the splice sites and the ORFs are not written together with
+#' the other tables. Those of a replaced annotation describe its transcripts,
+#' which can have the identifiers of the new ones and other exons.
+#' @param keep Types that are written again with the other tables.
+#' @keywords internal
+#' @noRd
+delete_optional_tables <- function(annot_dir, keep = character()) {
+  types <- setdiff(c("sequences", "splice_sites", "orfs"), keep)
+  files <- fs::path(annot_dir, annot_file_names()[types])
+  there <- unname(fs::file_exists(files))
+  if (!any(there)) {
+    return(invisible(annot_dir))
+  }
+  fs::file_delete(files[there])
+  # The ORFs are computed again when they are needed
+  again <- c(
+    sequences = "extract_transcript_sequences",
+    splice_sites = "extract_splice_sites"
+  )
+  again <- again[names(again) %in% types[there]]
+  if (length(again)) {
+    what <- c(
+      sequences = "transcript sequences",
+      splice_sites = "splice sites"
+    )[names(again)]
+    cli::cli_inform(c(
+      "!" = "Deleted the {what} of the replaced annotation from {.path {annot_dir}}.",
+      i = "Extract them again with {.fn {again}}."
+    ))
+  }
+  invisible(annot_dir)
+}
+
+#' Path, size and modification time of an annotation file
+#'
+#' As kept in the metadata: a file with the recorded ones is taken to be the
+#' same without reading it.
+#' @keywords internal
+#' @noRd
+source_stamp <- function(path) {
+  info <- fs::file_info(path, follow = TRUE)
+  list(
+    source_path = path,
+    source_size = sprintf("%.0f", as.numeric(info$size)),
+    source_time = sprintf("%.6f", as.numeric(info$modification_time))
+  )
+}
+
+#' Is an annotation directory that of this file, haplotype label and type?
+#'
+#' The content of the file counts, not its name or place: files with the same
+#' name in different folders (`genes.gtf`, `stringtie_merged.gtf`) ask for the
+#' same directory, and a file can be moved, or replaced by a new version.
+#' @param meta The directory's `annotation_identity()`.
+#' @param path Absolute path of the annotation file.
+#' @param haplotype,file_type What the file is converted with; a `file_type` of
+#'   `NULL` is not compared.
+#' @returns `TRUE`, `FALSE`, or `NA` when the metadata cannot tell: they were
+#'   written before the hash of the file was recorded.
+#' @keywords internal
+#' @noRd
+is_annotation_of <- function(meta, path, haplotype = NULL, file_type = NULL) {
+  recorded_type <- meta[["file_type"]] %||% file_type
+  if (
+    !is.null(meta[["haplotypes"]]) ||
+      !identical(meta[["haplotype"]] %||% "", haplotype %||% "") ||
+      !(is.null(file_type) || identical(recorded_type, file_type))
+  ) {
+    return(FALSE)
+  }
+  stamp <- source_stamp(path)
+  if (identical(meta[names(stamp)], stamp)) {
+    return(TRUE)
+  }
+  hash <- meta[["source_hash"]]
+  if (!is.null(hash)) {
+    return(identical(rlang::hash_file(path), hash))
+  }
+  recorded <- meta[["source_path"]]
+  if (identical(recorded, path)) {
+    # Another version of the file when it is younger than the directory
+    made <- as.POSIXct(
+      meta[["created_at"]] %||% NA_character_,
+      format = "%Y-%m-%dT%H:%M:%S%z",
+      tz = "UTC"
+    )
+    return(
+      if (isTRUE(as.numeric(stamp$source_time) > as.numeric(made) + 1)) {
+        FALSE
+      } else {
+        NA
+      }
+    )
+  }
+  if (is.null(recorded) || !isTRUE(unname(fs::file_exists(recorded)))) {
+    return(NA)
+  }
+  identical(rlang::hash_file(path), rlang::hash_file(recorded))
+}
+
+#' Abort because a directory holds the annotation of another file
+#' @keywords internal
+#' @noRd
+abort_annotation_source <- function(annot_dir, call = rlang::caller_env()) {
+  cli::cli_abort(
+    message = c(
+      x = "{.path {annot_dir}} holds another annotation (another file, version or haplotype label).",
+      i = "Use another {.arg annot_name} to keep both, or {.code overwrite = TRUE} to replace it.",
+      i = "Objects made with this directory follow it when it is replaced."
+    ),
+    class = "isoformic_annotation_source_mismatch",
+    call = call
+  )
 }
 
 #' Build the DuckDB SQL that parses a GFF3/GTF file into Parquet tables
@@ -824,7 +1132,7 @@ COPY (
 #' @keywords internal
 #' @noRd
 detect_annotation_type <- function(path) {
-  ext <- tolower(fs::path_ext(sub("\\.(gz|bgz|zst|bz2)$", "", path)))
+  ext <- tolower(fs::path_ext(sub("\\.(b?gz|zst|bz2|xz)$", "", path)))
   if (ext %in% c("gff", "gff3")) {
     return("gff")
   }
@@ -867,7 +1175,7 @@ read_sequence_regions <- function(path) {
   cols <- paste0("'c", seq_len(9L), "': 'VARCHAR'", collapse = ", ")
   sql <- glue::glue_sql(
     "SELECT c1 AS line
-     FROM read_csv({path}, delim = '\t', header = false, auto_detect = false,
+     FROM read_csv({duckdb_text_file(path)}, delim = '\t', header = false, auto_detect = false,
        quote = '', escape = '', columns = {{{DBI::SQL(cols)}}},
        null_padding = true, strict_mode = false, max_line_size = 10000000)
      WHERE starts_with(c1, '##sequence-region')",

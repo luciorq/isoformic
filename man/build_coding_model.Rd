@@ -43,6 +43,11 @@ was trained on GENCODE 50 human protein-coding CDS versus lncRNA
 transcripts by \code{data-raw/build_coding_model.R}; rerun that script to
 refresh it for a new GENCODE release or another organism.
 }
+\details{
+The new model replaces the shipped one for the rest of the R session: start
+a new session to use the shipped one again. When the training fails, the
+model in use stays and no file is written.
+}
 \examples{
 \dontrun{
 build_coding_model(cds_sequences, mrna_sequences, lncrna_sequences, output_dir = "coding_model")

@@ -44,7 +44,9 @@ ignored.
 \details{
 Only the first row of each key of \code{table} is used. An annotation column
 with the name of a new column is replaced, and rows of the annotation
-without a match get \code{NA}.
+without a match get \code{NA}. The identifiers of the annotation
+(\code{transcript_id}, \code{gene_id}) are never replaced: columns of \code{table} with
+these names are left out, except the one it is matched by.
 }
 \examples{
 gff <- system.file("extdata", "example.gff3.gz", package = "isoformic")

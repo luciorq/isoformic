@@ -418,12 +418,14 @@ testthat::test_that("frozen_mirrors lists user, GitHub and Zenodo bases in order
     m[length(m)],
     "github.com/luciorq/isoformic/releases/download/frozen-data/"
   )
-  withr::local_options(isoformic.frozen_mirrors = "https://example.org/mirror")
+  withr::local_options(
+    isoformic.frozen_mirrors = "https://example.invalid/mirror"
+  )
   m <- frozen_mirrors(
     release_tag = "tag-x",
     zenodo_record = "https://zenodo.org/records/123456"
   )
-  testthat::expect_identical(m[1], "https://example.org/mirror")
+  testthat::expect_identical(m[1], "https://example.invalid/mirror")
   testthat::expect_match(m[2], "tag-x/$")
   testthat::expect_identical(m[3], "https://zenodo.org/records/123456/files/")
   testthat::expect_identical(
@@ -431,8 +433,8 @@ testthat::test_that("frozen_mirrors lists user, GitHub and Zenodo bases in order
     "https://zenodo.org/records/123456/files/a.parquet?download=1"
   )
   testthat::expect_identical(
-    frozen_mirror_url("https://example.org/mirror", "a.parquet"),
-    "https://example.org/mirror/a.parquet"
+    frozen_mirror_url("https://example.invalid/mirror", "a.parquet"),
+    "https://example.invalid/mirror/a.parquet"
   )
   testthat::expect_length(frozen_mirrors(zenodo_record = "7"), 3L)
 })
@@ -472,6 +474,47 @@ testthat::test_that("bundle_frozen_data assembles the snapshot with checksums an
   )
   readme <- readLines(fs::path(out, "README.md"))
   testthat::expect_true(any(grepl("e116v50", readme, fixed = TRUE)))
+})
+
+testthat::test_that("a busy mirror is left for the next one, and the last one is insisted on", {
+  seen <- new.env(parent = emptyenv())
+  testthat::local_mocked_bindings(
+    frozen_dataset_entry = function(name) {
+      list(file = "toy.parquet", md5 = NA_character_, version = "test")
+    },
+    download_reference_file = function(url, full_output_path, patience = Inf) {
+      seen$patience <- c(seen$patience, patience)
+      rlang::abort(seen$text, class = seen$class)
+    }
+  )
+  seen$text <- "busy"
+  seen$class <- "isoformic_download_reference_error"
+  testthat::expect_error(
+    suppressMessages(fetch_frozen_data(
+      "toy",
+      output_path = withr::local_tempdir(),
+      build = "never",
+      mirrors = paste0("https://", c("a", "b", "c"), ".invalid/")
+    )),
+    class = "isoformic_download_reference_error"
+  )
+  testthat::expect_identical(
+    seen$patience,
+    c(the_network$hurry, the_network$hurry, Inf)
+  )
+  # Not an error of the mirror, such as a time limit of the caller
+  seen$patience <- NULL
+  seen$text <- "reached elapsed time limit"
+  seen$class <- NULL
+  testthat::expect_error(
+    suppressMessages(fetch_frozen_data(
+      "toy",
+      output_path = withr::local_tempdir(),
+      mirrors = paste0("https://", c("a", "b"), ".invalid/")
+    )),
+    "reached elapsed time limit"
+  )
+  testthat::expect_length(seen$patience, 1L)
 })
 
 testthat::test_that("a download that fails its checksum is discarded and the next mirror is used", {
@@ -521,7 +564,7 @@ testthat::test_that("the sources cache is keyed by the dataset version", {
   withr::local_envvar(XDG_CACHE_HOME = withr::local_tempdir())
   testthat::local_mocked_bindings(
     frozen_dataset_entry = function(name) {
-      list(version = version, sources = "https://example.org/pub/data.txt")
+      list(version = version, sources = "https://example.invalid/pub/data.txt")
     },
     download_reference_file = function(url, destfile, ...) destfile
   )
@@ -533,4 +576,79 @@ testthat::test_that("the sources cache is keyed by the dataset version", {
   testthat::expect_equal(fs::path_file(fs::path_dir(first)), "v1")
   testthat::expect_equal(fs::path_file(fs::path_dir(second)), "v2")
   testthat::expect_equal(fs::path_file(c(first, second)), rep("data.txt", 2L))
+  # The name does not tell the release, so one of a shared folder is not used
+  shared <- withr::local_tempdir()
+  writeLines("another release", fs::path(shared, "data.txt"))
+  withr::local_options(isoformic.reference_mirrors = shared)
+  testthat::expect_identical(frozen_sources("demo"), second)
+})
+
+testthat::test_that("a frozen file of the package needs no mirror", {
+  testthat::local_mocked_bindings(
+    download_reference_file = function(...) testthat::fail("No download")
+  )
+  shipped <- fs::path_package("isoformic", "extdata", "frozen")
+  files <- as.character(fs::path_file(fs::dir_ls(shipped)))
+  registry <- frozen_datasets()
+  # The registry and the package have the same version
+  testthat::expect_true(all(files %in% registry$file))
+  testthat::expect_identical(
+    unname(tools::md5sum(as.character(fs::path(shipped, files)))),
+    unname(registry$md5[match(files, registry$file)])
+  )
+  out <- withr::local_tempdir()
+  testthat::expect_no_warning(
+    path <- fetch_frozen_data("nmd_exons", output_path = out)
+  )
+  testthat::expect_identical(
+    path,
+    as.character(fs::path(out, "nmd_exons_karousis2021.parquet"))
+  )
+  testthat::expect_gt(nrow(read_parquet(path)), 100L)
+  # Nor a cache
+  no_cache <- withr::local_tempfile(lines = "not a directory")
+  withr::local_envvar(R_USER_CACHE_DIR = no_cache)
+  testthat::expect_identical(
+    fetch_frozen_data("nmd_exons", build = "never"),
+    as.character(fs::path(shipped, "nmd_exons_karousis2021.parquet"))
+  )
+})
+
+testthat::test_that("a directory can be a mirror of the frozen files", {
+  root <- withr::local_tempdir()
+  dirs <- fs::dir_create(fs::path(root, c("none", "stale", "good")))
+  write_parquet(data.frame(a = 1L), fs::path(dirs[[2L]], "toy.parquet"))
+  write_parquet(data.frame(a = 2L), fs::path(dirs[[3L]], "toy.parquet"))
+  md5 <- unname(tools::md5sum(as.character(fs::path(
+    dirs[[3L]],
+    "toy.parquet"
+  ))))
+  testthat::local_mocked_bindings(
+    frozen_dataset_entry = function(name) {
+      list(file = "toy.parquet", md5 = md5, version = "test")
+    },
+    download_reference_file = function(...) testthat::fail("No download")
+  )
+  withr::local_options(isoformic.frozen_mirrors = as.character(dirs))
+  testthat::expect_message(
+    path <- fetch_frozen_data("toy", output_path = fs::path(root, "out")),
+    "stale.*MD5"
+  )
+  testthat::expect_identical(read_parquet(path)$a, 2L)
+  testthat::expect_length(fs::dir_ls(fs::path_dir(path), all = TRUE), 1L)
+  # The files in the mirror are not touched
+  testthat::expect_true(all(fs::file_exists(fs::path(
+    dirs[-1L],
+    "toy.parquet"
+  ))))
+
+  # Without a directory of the caller they are used where they are: a cache
+  # that cannot be written is not needed
+  no_cache <- withr::local_tempfile(lines = "not a directory")
+  withr::local_envvar(R_USER_CACHE_DIR = no_cache)
+  testthat::expect_message(path <- fetch_frozen_data("toy"), "stale.*MD5")
+  testthat::expect_identical(
+    path,
+    as.character(fs::path(dirs[[3L]], "toy.parquet"))
+  )
 })

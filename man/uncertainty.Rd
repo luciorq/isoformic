@@ -63,7 +63,8 @@ replicates already stored in the object.}
 of other groups are left out of the contrast. \code{NULL} uses the levels of
 \code{group}, which must then be exactly two.}
 
-\item{n_draws}{Number of replicates to read; \code{NULL} reads all of them.}
+\item{n_draws}{Number of replicates to read from \code{paths}; \code{NULL} reads all
+of them. The replicates stored in the object are always all used.}
 
 \item{min_count}{Minimum mean estimated count for a transcript to be
 assessed (and, with a \code{counts} assay, for its replicates to be read).}

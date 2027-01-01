@@ -55,6 +55,156 @@ testthat::test_that("construction validates names, assays, col_data and annotati
   )
 })
 
+testthat::test_that("a sample sheet keeps its samples after a filter or a sort", {
+  annot <- mini_annotation()
+  numbered <- mini_assay()
+  colnames(numbered) <- 1:4
+  # `unsure`: the row names and the first column both name all the samples
+  condition_of <- function(assay, col_data, unsure = FALSE) {
+    iso <- IsoformicExperiment(annot_path = annot, assays = assay)
+    said <- testthat::capture_warnings({
+      col_data(iso) <- col_data
+      made <- IsoformicExperiment(
+        annot_path = annot,
+        assays = assay,
+        col_data = col_data
+      )
+    })
+    testthat::expect_length(said, if (unsure) 2L else 0L)
+    testthat::expect_identical(col_data(iso), col_data(made))
+    table <- col_data(made)
+    table$condition[match(colnames(assay), table$sample_id)]
+  }
+  want <- c("a", "a", "b", "b")
+  # The identifiers are in the first column, and the row numbers are not 1 to n
+  sheet <- data.frame(
+    run = c("s9", "s1", "s2", "s3", "s4"),
+    condition = c("other", want)
+  )
+  testthat::expect_identical(
+    condition_of(mini_assay(), sheet[sheet$condition != "other", ]),
+    want
+  )
+  # Samples that are numbers: the row numbers look like their identifiers
+  sheet <- data.frame(patient = 4:1, condition = rev(want))
+  testthat::expect_identical(
+    condition_of(numbered, sheet[order(sheet$patient), ], unsure = TRUE),
+    want
+  )
+  # The same with row numbers that became text
+  sorted <- data.frame(patient = 4:1, condition = rev(want))
+  rownames(sorted) <- as.character(1:4)
+  sorted <- sorted[order(sorted$patient), ]
+  testthat::expect_type(attr(sorted, "row.names"), "character")
+  testthat::expect_identical(
+    condition_of(numbered, sorted, unsure = TRUE),
+    want
+  )
+  # Row names that are the identifiers, as numbers (`read.csv(row.names = 1)`)
+  # and as text
+  colnames(numbered) <- 11:14
+  file <- withr::local_tempfile(
+    lines = c("id,condition", "14,b", "13,b", "12,a", "11,a")
+  )
+  testthat::expect_identical(
+    condition_of(numbered, utils::read.csv(file, row.names = 1)),
+    want
+  )
+  testthat::expect_identical(
+    condition_of(
+      mini_assay(),
+      data.frame(condition = want, row.names = paste0("s", 1:4))
+    ),
+    want
+  )
+  # The convention of DESeq2, next to a column with the names of other samples
+  testthat::expect_identical(
+    condition_of(
+      mini_assay(),
+      data.frame(
+        matched = paste0("s", c(3, 4, 1, 2)),
+        condition = want,
+        row.names = paste0("s", 1:4)
+      ),
+      unsure = TRUE
+    ),
+    want
+  )
+  # Text row names that are not the samples, next to a column that is
+  testthat::expect_identical(
+    condition_of(
+      mini_assay(),
+      data.frame(
+        run = paste0("s", 4:1),
+        condition = rev(want),
+        row.names = letters[1:4]
+      )
+    ),
+    want
+  )
+  # A table with some of the samples, for the functions that accept one: the
+  # first column cannot be the identifiers
+  for (first in list(c("b", "b"), c("b", NA), c("b", "a"), c(7.5, 8.1))) {
+    some <- data.frame(first = first, row.names = c(13L, 11L))
+    testthat::expect_no_warning(
+      ids <- standardize_col_data(some, sample_ids = 11:14)$sample_id
+    )
+    testthat::expect_identical(ids, c("13", "11"))
+  }
+  # It can here: patients that a filter left in rows with the numbers of others
+  cohort <- data.frame(patient = c(3, 1, 50, 51), row.names = c(2L, 3L, 4L, 6L))
+  testthat::expect_warning(
+    ids <- standardize_col_data(cohort, sample_ids = 1:6)$sample_id,
+    class = "isoformic_ambiguous_sample_ids"
+  )
+  testthat::expect_identical(ids, c("3", "1", "50", "51"))
+})
+
+testthat::test_that("the sample IDs are found before there are assays", {
+  ids <- as.character(101:104)
+  assay <- mini_assay()
+  colnames(assay) <- ids
+  # `read.csv(row.names = 1)` of identifiers that are numbers
+  sheet <- data.frame(
+    condition = c("a", "a", "b", "b"),
+    age = 40:43,
+    row.names = ids
+  )
+  for (first in c("condition", "age")) {
+    # They could be the numbers of the rows, and the ages the identifiers
+    testthat::expect_warning(
+      iso <- IsoformicExperiment(
+        annot_path = mini_annotation(),
+        col_data = sheet[union(first, names(sheet))]
+      ),
+      "which are numbers",
+      class = "isoformic_ambiguous_sample_ids"
+    )
+    testthat::expect_identical(col_data(iso)$sample_id, ids)
+    testthat::expect_identical(col_data(iso)$age, 40:43)
+  }
+  iso@assays <- list(abundance = assay)
+  testthat::expect_identical(col_names(iso), ids)
+  # The gene assays name the samples as well
+  genes <- assay[1:2, ]
+  rownames(genes) <- c("gene1", "gene2")
+  testthat::expect_no_warning(
+    iso <- IsoformicExperiment(
+      annot_path = mini_annotation(),
+      gene_assays = list(abundance = genes),
+      col_data = sheet
+    )
+  )
+  testthat::expect_identical(col_data(iso)$sample_id, ids)
+  # The row numbers that a filter leaves, next to names
+  filtered <- data.frame(run = paste0("s", 1:9), condition = "a")[c(2, 5, 7), ]
+  for (run in list(filtered$run, factor(filtered$run))) {
+    filtered$run <- run
+    testthat::expect_no_warning(found <- standardize_col_data(filtered))
+    testthat::expect_identical(found$sample_id, c("s2", "s5", "s7"))
+  }
+})
+
 testthat::test_that("assays and col_data are standardised", {
   annot <- mini_annotation()
   df <- as.data.frame(mini_assay())

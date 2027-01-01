@@ -9,7 +9,7 @@ Last updated: 2026-11-18 (first written 2026-10-15 around
 |-------|-------|-------|
 | DuckDB / Parquet IO | `R/utils-duckdb.R` | `duckdb_connect()` (self-closing), `duckdb_run()`, `query_registered()`, exported `read_parquet()`, `write_parquet()`, `read_tabular()`, and `read_parquet_matching()` (rows whose key is in a set of values: the values are registered as a table and joined with a SEMI JOIN on `IS NOT DISTINCT FROM`, so `NA` matches `NA` as with `%in%`; file order is restored in R from `file_row_number`, not with `ORDER BY`, which would sort the sequence strings). The only parquet engine; `arrow` is not used. Every connection gets `duckdb_limits_config()`: the `isoformic.duckdb_threads` and `isoformic.duckdb_memory_limit` options, or defaults from Slurm and the CPU affinity mask (capped by cgroup v2 limits), which DuckDB does not detect itself. |
 | Annotation directory | `R/annotation.R` | `prepare_isoformic_annotation()` parses GFF3/GTF with DuckDB into `annot_data_{genes,transcripts,exons}.parquet`, `annot_metadata.parquet`, `annot_seq_regions.parquet` (`build_annotation_sql()`): one read of the file into a narrow `features` table (exon and CDS rows keep only transcript, exon ID and number; other rows keep the attribute string), then the attribute extractions on the gene and transcript rows only. The raw regex values are extracted in an inner query and the placeholders removed in the outer one: inside a `CASE`, DuckDB evaluates both arguments of each nested `nullif()`, so cleaning there runs every regex 32 times. `read_annotation_table(filter = list(<column> = values))` reads only the matching rows through `read_parquet_matching()`; `exon_table_from_dir()` reads genes, then the transcripts of the selected genes, then their exons. The parser is structural (genes = parents of transcripts, transcripts = parents of exons, plus type lists) so GENCODE, Ensembl, NCBI RefSeq and T2T Liftoff/CAT files all work; `source_gene_id`/`source_transcript_id` keep lifted identifiers. `resolve_annot_path()` accepts a directory or a file. |
-| Readers | `R/read_salmon.R`, `R/make_tx_to_gene.R`, `R/download_reference.R`, `R/salmon_utils.R` | `read_salmon()` pivots `quant.sf` files in DuckDB; `make_tx_to_gene()` parses FASTA headers in DuckDB; `download_reference()` defaults to GENCODE 50 (mouse M39), returns a cached file without contacting the server when the request determines its name, and lists the server otherwise (`list_reference_dir()`, with `cached_fallback()` to one matching cached file when the listing fails); `salmon_index()` / `salmon_quant()` run Salmon through `condathis`. |
+| Readers | `R/read_salmon.R`, `R/make_tx_to_gene.R`, `R/download_reference.R`, `R/salmon_utils.R` | `read_salmon()` pivots `quant.sf` files in DuckDB; `make_tx_to_gene()` parses FASTA headers in DuckDB; `download_reference()` defaults to GENCODE 50 (mouse M39), returns a cached file without contacting the server when the request determines its name (`known_target()`), asks for that file directly when it is not cached, and lists the directory on the server otherwise (`list_remote_dir()`, with `cached_fallback()` to one matching cached file when the listing fails); `salmon_index()` / `salmon_quant()` run Salmon through `condathis`. |
 | Cache and options | `R/get_isoformic_cache.R`, `R/isoformic-options.R` | `get_isoformic_cache()` is the user cache of downloads and frozen data; `?"isoformic-options"` lists every option and environment variable (see `CLAUDE.md`). |
 | Class | `R/IsoformicExperiment-class.R` | S7 class, custom constructor, validator (works on stored attributes, never on computed properties), `print`, `dim`, `dimnames`, `[`. Two caches: package-level `annotation_cache` keyed by file signature (path, size, mtime) and a per-object `.cache` environment keyed by hashes of the inputs. |
 | Accessors | `R/IsoformicExperiment-methods.R` | SummarizedExperiment-style generics. File name sorts after `-class.R` on purpose (collation). |
@@ -44,6 +44,94 @@ Last updated: 2026-11-18 (first written 2026-10-15 around
   `data-raw/alphagenome/` holds the AlphaGenome benchmark
   (`ALPHAGENOME-BENCHMARK.md`). The coding model and the frozen datasets
   have their own scripts (`data-raw/README.md`).
+- Files and directories are written under a temporary name next to their
+  place and renamed when they are complete: `unfinished_path()`
+  (`R/utils-duckdb.R`) gives the name, unique per call, and deletes what
+  killed sessions left behind after a day. `write_parquet()`,
+  `prepare_isoformic_annotation()`, `merge_annotations()`,
+  `write_isoformic()` and `download_reference_file()` use it. Code that
+  writes a cache must use it too: a cache counts as complete as soon as its
+  files exist. Look at the target again before the rename: another session
+  can have been faster.
+- A path goes into SQL as `{duckdb_file(path)}`, never as a plain string:
+  DuckDB reads `[`, `*` and `?` as a pattern and `key=value` directories as
+  columns.
+- A stored result is reused only for the same input. Before adding a cache,
+  decide what identifies the input and compare it on reuse: names and paths
+  are not enough (see the annotation directories below, the release in the
+  names of the Ensembl FASTA files, and the signatures of
+  `object_cache_fetch()`). Argument combinations that cannot be honoured are
+  an error, not ignored.
+- An experiment on disk keeps what files cannot: `col_data_levels.parquet`
+  has the levels of the factor columns of `col_data` (the first one is the
+  reference of the contrasts), and the keys `assay_<i>`, `gene_assay_<i>` and
+  `gsea_<i>` of `experiment.parquet` the names and the order of these lists
+  (the first assay is the default one; `list_file_names()` gives the names of
+  the files). `write_isoformic()` replaces the directory behind a
+  symbolic link (`real_path()`) and moves the old one aside until the new one
+  is in its place. A mount point and a directory of a container image cannot
+  be renamed: `replace_content()` puts all the new files into them and then
+  deletes the old ones. The new directory is built inside the old one where
+  the user cannot write next to it.
+- Links: resolve a path with `real_path()` before something is renamed to it,
+  and never as text: `..` after a link is not the directory above the link.
+  Delete an entry that can be a link with `delete_entry()`, because
+  `fs::file_delete()` empties a directory behind a link, and delete by name
+  with `delete_path()`, because `unlink()` takes a path for a pattern. List a
+  directory with `fs::dir_ls()` where it matters that it is empty:
+  `list.files()` says so of one that it cannot read.
+- Sample tables without a `sample_id` column: `ids_in_row_names()` decides
+  between the row names and the first column with the samples of the assays,
+  because a filter or a sort leaves row numbers that look like identifiers.
+- Depend on the websites of others as little as possible. The default tests,
+  the examples and the default site use only the files of the package: they
+  pass in a container without a network, which is how to check it. Data that
+  an analysis needs comes with the package when it is small
+  (`inst/extdata/frozen/`), else from the release of this repository, and from
+  other servers only as the last resort. A test that needs a server skips
+  when it does not answer (`skip_if_unreachable()`). The weekly workflows keep
+  the references in a cache.
+- Downloads ask only the server of the provider, for as little as possible. The
+  names of most files are known (`gencode_file_name()`, `ensembl_file_name()`,
+  `ncbi_assembly_name()`): the file is used when it is there
+  (`known_target()`), or asked for directly, and its directory is listed when it
+  is not found under that name. Only add names that were seen on the server: a
+  cached genome without the release in its name would be taken for that of a
+  release that does not exist. With a new GENCODE release, extend
+  `gencode_genome_name()`. `test-full.R` asks the servers for the known names.
+- `send_request()` tries again what can pass, for two minutes (one for a
+  listing). Measure a server before changing `the_network$waits` or
+  `server_urls()`: the comments there have the numbers of EBI, which refuses
+  https for minutes and then answers over http. There is no check of the
+  connection with other servers: the request itself tells
+  (`is_unknown_host()`).
+- All bytes come through `transfer()` (`utils::download.file()`), because
+  Ctrl-C and `setTimeLimit()` end it at once while it waits. They do nothing
+  while a connection of `url()` or `curlGetHeaders()` waits, so the only such
+  request (`remote_headers()`) has five seconds. Two things are wrong with
+  `utils::download.file()`: it has one limit for the whole transfer, so a dead
+  connection would hold it for an hour, and it ignores Ctrl-C while bytes
+  arrive. A server that can send parts of a file is therefore read over
+  connections of half a minute that go on from each other (`get_parts()`),
+  which also helps with EBI, that cuts long transfers. The date of the file
+  (`If-Range`), some bytes
+  that are asked for again and the checksum in a gzip file say whether the
+  parts belong together. When something does not fit, whatever the headers
+  said, the file is got in one transfer (`get_whole()`): the first attempt has
+  a minute, and the second all the time when something came.
+- The reasons of a failed request are read from the messages: those of libcurl
+  are in English, those of R in the language of the session
+  (`r_message_pattern()`). The time limits of the caller are raised again, and
+  the waits are in short steps so that they end them too. `curl` and `wget` are
+  run once, so with them the directory is listed first.
+- Test a change of the download code against a real server that misbehaves (one
+  that cuts, stalls, refuses), not only with mocks: R itself can fail. Its
+  `download.file(mode = "ab")` is a segmentation fault since 4.5.
+- A gzip or zstd file that ends halfway is read by R and DuckDB as if it were
+  complete. Every reader of a file of the user calls `assert_complete_file()`
+  first, and `check_download()` does the same for a downloaded one. Text goes
+  to DuckDB through `duckdb_text_file()`, which also tells the compression,
+  and Parquet through `duckdb_file()`.
 - Sample groups: every function with `group` and `levels` gets its samples
   from `group_samples()` (`R/IsoformicExperiment-diversity.R`; the pure core
   is `group_factor()`), and subsets its matrices to them before any
@@ -93,6 +181,20 @@ quantification of GENCODE v33 used before the bundled data moved to GENCODE
   `download_reference(reference = "t2t")`, or consortium Liftoff/CAT GFF3)
   are supported today; the object is assembly-agnostic as long as assay row
   names match the annotation's transcript IDs.
+- An annotation directory has the name of its file, which other files can have
+  too. The metadata records the path, size, time, hash and type of the file
+  and the haplotype label (taken before the file is parsed);
+  `is_annotation_of()` compares them (the hash only when the path, size or
+  time differ) before a directory is reused, and `annotation_target()` chooses
+  the directory: for another file the default name gets a suffix, and a name
+  given by the caller is an error. `is_merge_of()` does the same for merged
+  directories, which are never renamed. Directories of earlier versions have
+  no hash: a file younger than the directory is another one, and a directory
+  without readable metadata was not finished (`annotation_identity()`).
+- `overwrite = TRUE` deletes the optional tables (sequences, splice sites,
+  ORFs) when the new tables are put in place (`place_annotation_tables()`,
+  `delete_optional_tables()`): a new optional table must be added to the
+  latter.
 - Trio / haplotype-resolved assemblies (HPRC, Verkko/hifiasm trio binning):
   `merge_annotations()` combines per-haplotype annotation files into one
   directory (`haplotype` column, `_<haplotype>` identifier suffix) and
@@ -150,8 +252,9 @@ quantification of GENCODE v33 used before the bundled data moved to GENCODE
   `run_apa_enrichment()` in `R/polyadenylation.R`) share the helpers of
   `R/enrichment.R`:
   `geneset_collections()` (one collection or a named list of them),
-  `enrich_collections()` (one fgsea run per collection, `collection` column
-  only for several), `gene_rank_enrichment()` (gene tables ranked by one
+  `run_fgsea_tasks()` (one fgsea run per task, serially or on workers) and
+  `stack_collections()` (`collection` column only for several),
+  `gene_rank_enrichment()` (gene tables ranked by one
   column) and `certainty_z()` (estimate over its standard deviation over the
   replicates; no deviation is the most certain value, not a missing one).
   A new enrichment function must use them, return `experiment` and `rank_by`
@@ -206,6 +309,9 @@ quantification of GENCODE v33 used before the bundled data moved to GENCODE
 - Coding potential: Fickett tables as in CPAT, hexamer log-odds and the
   logistic coefficients live in `inst/extdata/coding_model/` and are
   retrained by `data-raw/build_coding_model.R` (`just coding-model`). The
+  model in use is in `the_coding_model` (not in `annotation_cache`, which
+  `clear_cache()` empties), and `coding_model_signature()` is part of the
+  signature of every cached result that depends on it. The
   shipped model is trained on GENCODE 50; release and held-out accuracy are
   in `data-raw/README.md`.
 - `R/frozen-data.R`: the registry pins versions, URLs and MD5s; builders are
